@@ -126,9 +126,13 @@ tellurion-ui ──(HTTP/SSE)──► analysis-service ──► data / ai / co
 
 ## 9. v2.0 目标增量（目标，非现状）
 
-> 本节只记**本仓在 v2.0 中会多做什么**，是目标而非现状；现行行为以上文与三份契约为准。v2.0 的唯一目标真相在 `tellurion-docs:docs/design/v2-0-target-architecture.md`，本仓不复制其正文；施工只认 `tellurion:docs/TASKS.md` 的工单，所需 ADR 未 `Accepted` 前不得当成已批准，未触发不建设。（2026-11-30 增补）
+> 本节只记**本仓在 v2.0 中会多做什么**，是目标而非现状；现行行为以上文与三份契约为准。v2.0 的唯一目标真相在 `tellurion-docs:docs/design/v2-0-target-architecture.md`，本仓不复制其正文；施工只认 `tellurion:docs/TASKS.md` 的工单，所需 ADR 未 `Accepted` 前不得当成已批准，未触发不建设。（2026-11-30 首增；2026-12-01 下推补齐「位置 / 契约边界 / 依赖方向 / 验收指向」四要素）
 
+- **位置（v2 目标）**：纯呈现层。**这里有一处上游缺口要先说清**：`v2-0-implementation-design.md` §1 的 263 条 `I-` 行与 §3 的 158 条 `E-` 行中，落点前缀**没有一条**是本仓；而 v2 目标正文（`v2-0-target-architecture.md` §4）要求本仓展示证据、未评估项、环境失败与 V1 / challenger 对照及回退状态。本仓**不自造** `I-` / `E-` 编号补位，补点归 `tellurion-docs`。
 - **本仓增量**：展示证据、未评估项、环境失败及 V1 / challenger 对照与回退状态。
+- **对外契约边界**：只读 core 的 `openapi.yaml`（不复制、不另存一份形状）；本仓无自有跨仓形状、无表。v2 目标不新增形状，也不把展示层做成裁决入口。
+- **依赖方向**：无 Go 依赖；HTTP / SSE → core `analysis-service`（nginx 把 `/api` 整体反代，不让浏览器跨服务）。v2 不改变。
+- **验收判据指向**：**当前没有 `E-` 指向本仓**——不是「已通过」，是设计未分配。已有的落地事实（溯源展示面板读 `/api/backtest/{id}/provenance`、审阅页环境失败单列）记在 `tellurion-docs:docs/design/v2-0-as-built-architecture.md`，那**不是**验收判据。
 - **门禁关联**：呈现层跟随 P1a（证据可读）与 P2b（对照 / 回退可见）。
 - **不变边界**：不变成实时交易操作台、不做业务裁决、不复制 `openapi.yaml`。
 - **消歧**：本仓 `docs/design/` 与 §8「设计系统 v2.0」指**前端设计系统**，与本文档所述 **system v2.0 目标架构**不是同一件事，两者互不替代。

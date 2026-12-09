@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { nextTick } from 'vue'
 import EvidenceProbe from './EvidenceProbe.vue'
 import { ApiError } from '@/api/client'
 
@@ -138,5 +139,20 @@ describe('EvidenceProbe — 有坐标', () => {
       name: 'evidence',
       query: { content_hash: record.content_hash },
     })
+  })
+
+  it('可达性：关闭抽屉后焦点回到触发按钮', async () => {
+    const w = await mounted({ label: 'Sharpe' })
+    const trigger = w.get('[data-testid="ev-probe-trigger"]')
+    ;(trigger.element as HTMLElement).focus()
+    await trigger.trigger('click')
+    await flushPromises()
+
+    const drawer = w.findComponent({ name: 'Drawer' })
+    drawer.vm.$emit('update:show', false)
+    await flushPromises()
+    await nextTick()
+
+    expect(document.activeElement).toBe(trigger.element)
   })
 })

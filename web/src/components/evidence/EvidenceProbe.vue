@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { NDrawer, NDrawerContent, NSpace, NButton, NAlert, NText, NTag } from 'naive-ui'
-import { computed, ref, watch } from 'vue'
+import { computed, ref, watch, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { useEvidenceLookup } from '@/composables/useEvidenceLookup'
 import EvidenceRecord from './EvidenceRecord.vue'
@@ -33,7 +33,13 @@ const props = withDefaults(
 
 const router = useRouter()
 const open = ref(false)
+const triggerRef = ref<HTMLButtonElement | null>(null)
 const { state, record, errorMessage, lookup, reset } = useEvidenceLookup()
+
+/** 抽屉关闭后焦点回到触发按钮：键盘用户不该被丢回 body（UI-REDESIGN-A11Y-KEYBOARD） */
+watch(open, (isOpen) => {
+  if (!isOpen) void nextTick(() => triggerRef.value?.focus())
+})
 
 /** 判定只看"有没有坐标"，不看坐标像不像 hash —— 像不像不是前端该下的结论 */
 const traceable = computed(() => Boolean(props.hash && props.hash.trim()))
@@ -67,6 +73,7 @@ function openInEvidencePage() {
     <!-- 断言 4：无坐标时"无法回溯"是**可见文字**，不是 hover 才出现的提示 -->
     <button
       v-if="!traceable"
+      ref="triggerRef"
       type="button"
       class="ev-trigger ev-untraceable"
       data-testid="ev-probe-trigger"
@@ -77,6 +84,7 @@ function openInEvidencePage() {
     </button>
     <button
       v-else
+      ref="triggerRef"
       type="button"
       class="ev-trigger"
       data-testid="ev-probe-trigger"

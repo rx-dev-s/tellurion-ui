@@ -59,13 +59,24 @@ const router = useRouter()
 const keyword = ref('')
 const cursor = ref(0)
 const inputRef = ref<{ focus: () => void } | null>(null)
+/** 打开前的焦点位置：关闭时要还回去（可达性，UI-REDESIGN-A11Y-KEYBOARD） */
+let previouslyFocused: HTMLElement | null = null
 
 const filtered = computed(() => filterNavItems(keyword.value))
 
 watch(
   () => props.show,
   (open) => {
-    if (!open) return
+    if (!open) {
+      // 关闭后把焦点还给打开它的那个元素；否则键盘用户会掉回 body，
+      // 下一 Tab 从页面开头重新走一遍。
+      const target = previouslyFocused
+      previouslyFocused = null
+      void nextTick(() => target?.focus?.())
+      return
+    }
+    previouslyFocused =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null
     keyword.value = ''
     cursor.value = 0
     void nextTick(() => inputRef.value?.focus())

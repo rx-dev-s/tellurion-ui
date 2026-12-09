@@ -150,6 +150,77 @@ describe('B-02 审阅台', () => {
     expect(w.find('[data-testid="adopt-error"]').text()).toContain('409')
   })
 
+  it('拍板三态：搁置不写台账，也不把「还没决定」记成否决', async () => {
+    const { wrapper: w } = await mountDesk()
+
+    await w.find('[data-testid="adopt-button-2"]').trigger('click')
+    await w.find('[data-testid="adopt-decision-hold"]').trigger('click')
+
+    expect(w.find('[data-testid="adopt-hold-hint"]').text()).toContain('不写入台账')
+    expect(w.find('[data-testid="adopt-submit"]').exists()).toBe(false)
+
+    await w.find('[data-testid="adopt-hold-confirm"]').trigger('click')
+    expect(pipelineApi.recordAdoption).not.toHaveBeenCalled()
+  })
+
+  it('否决要二次确认，确认后才写 adopted=false', async () => {
+    vi.mocked(pipelineApi.recordAdoption).mockResolvedValue({
+      id: 2,
+      proposal_id: 'run-9:2',
+      actor: 'local',
+      adopted: false,
+      claimed_confidence: 0.6,
+      outcome_hit: null,
+    })
+    const { wrapper: w } = await mountDesk()
+
+    await w.find('[data-testid="adopt-button-2"]').trigger('click')
+    await w.find('[data-testid="adopt-decision-reject"]').trigger('click')
+    await w.find('[data-testid="adopt-reason"] textarea').setValue('因果链断裂')
+    // 没勾二次确认前不许提交（否决不可回写）
+    expect(w.find('[data-testid="adopt-submit"]').attributes('disabled')).toBeDefined()
+
+    await w.find('[data-testid="adopt-reject-confirm"]').trigger('click')
+    expect(w.find('[data-testid="adopt-submit"]').attributes('disabled')).toBeUndefined()
+
+    await w.find('[data-testid="adopt-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(pipelineApi.recordAdoption).toHaveBeenCalledWith(
+      expect.objectContaining({
+        proposal_id: 'run-9:2',
+        adopted: false,
+        intervention: '因果链断裂',
+      }),
+    )
+  })
+
+  it('400 原样展示后端拒收原因（字段级错误不前端猜合法性）', async () => {
+    vi.mocked(pipelineApi.recordAdoption).mockRejectedValue(
+      new ApiError(400, 'claimed_confidence 必须在 [0,1]'),
+    )
+    const { wrapper: w } = await mountDesk()
+
+    await w.find('[data-testid="adopt-button-2"]').trigger('click')
+    await w.find('[data-testid="adopt-reason"] textarea').setValue('试试缺把握')
+    await w.find('[data-testid="adopt-submit"]').trigger('click')
+    await flushPromises()
+
+    const text = w.find('[data-testid="adopt-error"]').text()
+    expect(text).toContain('400')
+    expect(text).toContain('claimed_confidence')
+  })
+
+  it('拍板弹窗写清「策略资产入库未接线」，不给假按钮', async () => {
+    const { wrapper: w } = await mountDesk()
+
+    await w.find('[data-testid="adopt-button-2"]').trigger('click')
+    const notWired = w.find('[data-testid="adopt-not-wired"]')
+    expect(notWired.text()).toContain('策略资产入库未接线')
+    expect(notWired.text()).toContain('strategy 服务')
+    expect(notWired.findAll('button')).toHaveLength(0)
+  })
+
   it('加载失败显示错误，不渲染候选（不拿空白冒充"没有候选"）', async () => {
     vi.mocked(exploreApi.getExploreStatus).mockRejectedValue(new ApiError(404, 'run not found'))
     const { wrapper: w } = await mountDesk()

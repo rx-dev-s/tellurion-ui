@@ -140,4 +140,42 @@ describe('FactorCitation 页面 —— 只读历史', () => {
     }
     expect(w.text()).toContain('只读')
   })
+
+  it('切换因子失败 ⇒ 清空上一个因子的数据并显式报错（不把旧曲线留在屏上）', async () => {
+    holder.list.mockResolvedValue({
+      factors: [
+        { factor_name: 'momentum', observations: 120, start_date: '2024-01-01', end_date: '2024-06-30', mean_ic: 0.04, latest_ic: 0.03 },
+        { factor_name: 'value', observations: 80, start_date: '2024-01-01', end_date: '2024-06-30', mean_ic: 0.02, latest_ic: 0.01 },
+      ],
+      supported: ['momentum', 'value'],
+    })
+    mockSeries()
+
+    const w = mount(FactorCitationPage)
+    await flushPromises()
+    expect(w.find('[data-testid="factor-returns-table"]').exists()).toBe(true)
+    expect(w.find('[data-testid="factor-ic-table"]').exists()).toBe(true)
+
+    // 切到 value 时读取失败：两份表必须一起消失，只留可读的错误
+    holder.returns.mockRejectedValue(new Error('series down'))
+    const select = w.findComponent({ name: 'Select' })
+    select.vm.$emit('update:value', 'value')
+    await flushPromises()
+
+    expect(w.find('[data-testid="factor-series-error"]').exists()).toBe(true)
+    expect(w.find('[data-testid="factor-series-error"]').text()).toContain('series down')
+    expect(w.find('[data-testid="factor-returns-table"]').exists()).toBe(false)
+    expect(w.find('[data-testid="factor-ic-table"]').exists()).toBe(false)
+  })
+
+  it('页面文字不出现写面与未实现能力词（compute / VERIFIED / Polars / Parquet / Barra）', async () => {
+    holder.list.mockResolvedValue({ factors: [], supported: [] })
+    const w = mount(FactorCitationPage)
+    await flushPromises()
+
+    const text = w.text()
+    for (const word of ['factor-analytics/compute', 'VERIFIED', 'Polars', 'Parquet', 'Barra']) {
+      expect(text).not.toContain(word)
+    }
+  })
 })

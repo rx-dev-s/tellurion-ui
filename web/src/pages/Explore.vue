@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import {
   NAlert,
   NButton,
@@ -28,6 +29,9 @@ import {
 } from '@/api/explore'
 import InterventionBar from '@/components/review/InterventionBar.vue'
 import VerdictPanel from '@/components/validation/VerdictPanel.vue'
+import { subscribe, type SubscriptionHandle } from '@/api/subscription'
+import { LAST_RUN_KEY, resolveRunId } from '@/utils/exploreRunLink'
+import { useRefreshKey } from '@/composables/useRefreshKey'
 
 // P2-9 裁决的展示口径。
 //
@@ -63,7 +67,10 @@ const status = ref<ExploreStatus | null>(null)
 const busy = ref(false)
 const error = ref('')
 
-let timer: number | undefined
+const route = useRoute()
+const router = useRouter()
+
+let subscription: SubscriptionHandle<ExploreStatus> | null = null
 
 const attempts = computed<AttemptView[]>(() =>
   // B-01 断言 3：回放按 seq 升序，不随后端数组的插入顺序漂移。
@@ -92,23 +99,6 @@ const selected = computed<AttemptView | null>(() => {
 })
 const verdict = computed(() => selected.value?.verdict ?? null)
 
-function stopTimer() {
-  if (timer !== undefined) {
-    clearInterval(timer)
-    timer = undefined
-  }
-}
-
-// poll 返回新的状态而不只是写进 status —— 靠副作用推断的话，TS 会认为
-// status.value 还是 null，读它的字段就成了 never。
-function poll(): Promise<ExploreStatus> {
-  return getExploreStatus(runID.value).then((s) => {
-    status.value = s
-    if (!s.running) stopTimer()
-    return s
-  })
-}
-
 /**
  * 刷新节奏。一次尝试要跑「意图解析 → 表达式 → 回测 → 六维校验」，实测 90 秒
  * 以上；1 秒一跳看不到任何新东西，却把 analysis-service 每人 100 次/分钟的
@@ -116,36 +106,58 @@ function poll(): Promise<ExploreStatus> {
  */
 const POLL_MS = 2500
 
-/** 连续失败到第几次才认定真断线（约 15 秒），此前三次以内按瞬时抖动处理 */
+/** 连续失败到第几次才认定真断线（约 15 秒），此前五次以内按瞬时抖动处理 */
 const MAX_POLL_FAILS = 6
 
-let pollFails = 0
+/**
+ * 动作后的立即回读（叫停 / 干预）：请求成功只代表「已受理」，
+ * 屏幕上的状态必须以读回来的那条为准 —— 其余时间由订阅层按节奏回读。
+ */
+async function refreshNow(): Promise<void> {
+  if (!runID.value) return
+  try {
+    status.value = await getExploreStatus(runID.value)
+    error.value = ''
+  } catch (e: unknown) {
+    error.value = e instanceof Error ? e.message : String(e)
+  }
+}
+
+function stopPolling() {
+  subscription?.stop()
+  subscription = null
+}
 
 /**
- * 观察循环的失败处理。**一次瞬时失败绝不许停掉轮询**：这个页面存在的唯一理由
- * 是"看得见他在干什么"，循环一停，窗口就永久瞎在最后一次成功的那一帧上，
- * 而用户看不出自己看的是旧的。真断线（连续失败）才停，并且把"已停止"说清楚。
+ * 观察循环交给订阅层（UI-REDESIGN-API-LAYER）：终态自动停、失败退避并保留上次
+ * 进展、连续失败达上限才放弃 —— 这三条以前是本文件自己维护的计时器 + 计数器，
+ * 现在只有一份实现，页面不再自己管 `setInterval`。
+ *
+ * **一次瞬时失败绝不许停掉轮询**：这个页面存在的唯一理由是「看得见他在干什么」，
+ * 循环一停，窗口就永久瞎在最后一次成功的那一帧上，而用户看不出自己看的是旧的。
  */
 function startPolling() {
-  stopTimer()
-  pollFails = 0
-  timer = window.setInterval(() => {
-    poll().then(
-      () => {
-        pollFails = 0
-        error.value = ''
-      },
-      (e: unknown) => {
-        const msg = e instanceof Error ? e.message : String(e)
-        if (++pollFails < MAX_POLL_FAILS) {
-          error.value = `状态刷新失败，正在重试（第 ${pollFails} 次）：${msg}`
-          return
-        }
-        error.value = `状态刷新已停止（连续 ${pollFails} 次失败）：${msg} —— 屏幕上的是最后一次成功拿到的进展，可能已经过期。`
-        stopTimer()
-      },
-    )
-  }, POLL_MS)
+  if (!runID.value) return
+  stopPolling()
+  subscription = subscribe<ExploreStatus>(`explore:${runID.value}`, {
+    poll: {
+      fetch: () => getExploreStatus(runID.value),
+      intervalMs: POLL_MS,
+      maxFails: MAX_POLL_FAILS,
+      // 终态即停：已结束的 run 再拉一万次也不会变，只是白烧限流预算
+      isTerminal: (s) => !s.running,
+    },
+    onValue: (s) => {
+      status.value = s
+      error.value = ''
+    },
+    onError: (e: unknown, info) => {
+      const msg = e instanceof Error ? e.message : String(e)
+      error.value = info.stopped
+        ? `状态刷新已停止（连续 ${info.fails} 次失败）：${msg} —— 屏幕上的是最后一次成功拿到的进展，可能已经过期。`
+        : `状态刷新失败，正在重试（第 ${info.fails} 次）：${msg}`
+    },
+  })
 }
 
 async function run() {
@@ -157,9 +169,10 @@ async function run() {
     const res = await startExplore({ description: description.value, max_tries: maxTries.value })
     runID.value = res.run_id
     // 审阅台默认读这一条：开始探索后把 run_id 记住，省得两边各填一次。
-    localStorage.setItem('ql.lastRunId', res.run_id)
-    const s = await poll()
-    if (s.running) startPolling()
+    localStorage.setItem(LAST_RUN_KEY, res.run_id)
+    // 地址栏跟着当前 run 走，这条 URL 就是可分享的深链（replace 不污染返回栈）
+    void router.replace({ query: { ...route.query, run: res.run_id } })
+    startPolling()
   } catch (e: unknown) {
     error.value = e instanceof Error ? e.message : String(e)
   } finally {
@@ -171,7 +184,8 @@ async function stop() {
   if (!runID.value) return
   try {
     await stopExplore(runID.value)
-    await poll()
+    // 叫停是请求，状态以读回为准（订阅层随后按节奏收敛到终态）
+    await refreshNow()
   } catch (e: unknown) {
     error.value = e instanceof Error ? e.message : String(e)
   }
@@ -183,7 +197,20 @@ function fmtParams(p: Record<string, unknown>): string {
     .join('  ')
 }
 
-onUnmounted(stopTimer)
+// 深链优先，没有就回到上一次看的那一轮（判据在 utils/exploreRunLink）
+onMounted(() => {
+  const id = resolveRunId(route.query.run, localStorage.getItem(LAST_RUN_KEY))
+  if (!id) return
+  runID.value = id
+  startPolling()
+})
+
+// `R` 只重拉当前 run 的状态（GET）；四干预是写操作，不挂快捷键。
+useRefreshKey(() => {
+  if (runID.value.trim()) void refreshNow()
+})
+
+onUnmounted(stopPolling)
 </script>
 
 <template>
@@ -287,7 +314,7 @@ onUnmounted(stopTimer)
         :run-id="runID"
         :seq="selected?.seq ?? null"
         :running="running"
-        @changed="poll"
+        @changed="refreshNow"
       />
     </NCard>
   </div>

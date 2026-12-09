@@ -20,8 +20,18 @@
           >
             {{ statusTag(item)!.label }}
           </n-tag>
-          <n-tag v-else :type="(item.total_return ?? 0) >= 0 ? 'success' : 'error'" size="small" round :bordered="false">
+          <n-tag
+            v-else-if="readingState(item.total_return) === 'value'"
+            :type="(item.total_return ?? 0) >= 0 ? 'success' : 'error'"
+            size="small"
+            round
+            :bordered="false"
+          >
             {{ (item.total_return ?? 0) >= 0 ? '多' : '空' }}
+          </n-tag>
+          <!-- 没有收益读数就没有方向可推：写「未读取」，不画一枚绿色「多」 -->
+          <n-tag v-else size="small" round :bordered="false" data-testid="console-history-direction-missing">
+            未读取
           </n-tag>
         </template>
         <n-thing :title="itemTitle(item)" :description="itemDesc(item)"></n-thing>
@@ -37,7 +47,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { NCard, NList, NListItem, NThing, NTag, NButton, NEmpty } from 'naive-ui'
-import { fmtPercent, fmtNumber } from '@/utils/format'
+import { fmtPercent, fmtNumber, readingState } from '@/utils/format'
 import { runStatusTag } from '@/utils/runStatus'
 import type { HistoryEntry } from '@/types/api'
 
@@ -67,8 +77,9 @@ function itemDesc(item: HistoryEntry): string {
   // MaxFloat64 垃圾值）⇒ 这里渲染成"收益: - | 夏普: -"。所以保留的不是数字，
   // 是"这条运行确实到了列表里"这一行；数字本身格式化器不给就不编。
   if (item.status === 'failed') return '这次运行失败，没有产出指标'
-  const ret = fmtPercent(item.total_return)
-  const sharpe = fmtNumber(item.sharpe_ratio, 2)
+  const ret = readingState(item.total_return) === 'value' ? fmtPercent(item.total_return) : '未读取'
+  const sharpe =
+    readingState(item.sharpe_ratio) === 'value' ? fmtNumber(item.sharpe_ratio, 2) : '未读取'
   return `收益: ${ret} | 夏普: ${sharpe}`
 }
 </script>

@@ -55,6 +55,7 @@ import { getStrategies } from '@/api/strategy'
 import { runBacktest as apiRunBacktest } from '@/api/backtest'
 import type { Strategy, MarketIndex, BacktestResult } from '@/types/api'
 import { useParamLock } from '@/composables/useParamLock'
+import { useRefreshKey } from '@/composables/useRefreshKey'
 import { lockSummary } from '@/utils/paramLock'
 import MarketMetrics from '@/components/dashboard/MarketMetrics.vue'
 import MorningBriefing from '@/components/dashboard/MorningBriefing.vue'
@@ -110,6 +111,12 @@ onMounted(async () => {
     strategiesCache.value = (res.strategies || []).map((s: Strategy) => (s.name || s.id || s.description))
   } catch { /* best-effort; ignore failure */ }
   fetchMarketData()
+})
+
+// `R` 刷新当前页读数：只重拉 GET（市场数据 + 历史），绝不重发任何写操作。
+useRefreshKey(() => {
+  fetchMarketData()
+  void backtestStore.loadHistoryFromDB()
 })
 
 async function fetchMarketData() {

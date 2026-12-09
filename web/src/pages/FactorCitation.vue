@@ -12,6 +12,7 @@
 //     与「已退役」语义冲突，启用要走退役状态机另立单）；
 //   - 没有数据就说「未登记」，不推导、不估算、不显示占位数值。
 import { computed, onMounted, ref } from 'vue'
+import { useRefreshKey } from '@/composables/useRefreshKey'
 import { NAlert, NButton, NCard, NSelect, NSpace, NSpin, NText } from 'naive-ui'
 import FactorCitation from '@/components/factor/FactorCitation.vue'
 import {
@@ -106,6 +107,11 @@ function fixed4(v: number): string {
 }
 
 onMounted(loadList)
+
+// `R` 只重拉当前因子的历史（GET）；不重跑任何计算（写面已退役）。
+useRefreshKey(() => {
+  if (selected.value) void loadSeries(selected.value)
+})
 </script>
 
 <template>

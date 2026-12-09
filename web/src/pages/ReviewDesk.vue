@@ -165,9 +165,9 @@
       </n-tab-pane>
     </n-tabs>
 
-    <!-- 采纳裁决：理由 + 概率快照缺一不可（台账要求可回溯"当时声称多少把握"） -->
+    <!-- 拍板：采纳 / 搁置 / 否决（F7）。搁置不写台账，否决要二次确认（P8） -->
     <n-modal v-model:show="adoptOpen" :mask-closable="false">
-      <n-card style="width: 520px" title="采纳裁决" :bordered="false" data-testid="adopt-modal">
+      <n-card style="width: 560px" title="拍板" :bordered="false" data-testid="adopt-modal">
         <n-space vertical>
           <n-descriptions :column="1" size="small" bordered>
             <n-descriptions-item label="提案">
@@ -180,29 +180,89 @@
               {{ adoptTarget ? `exp:${adoptTarget.experiment_id}` : '—' }}
             </n-descriptions-item>
           </n-descriptions>
+
+          <div class="decision-group" data-testid="adopt-decision">
+            <n-button
+              size="small"
+              :type="decision === 'adopt' ? 'primary' : 'default'"
+              :secondary="decision !== 'adopt'"
+              data-testid="adopt-decision-adopt"
+              @click="decision = 'adopt'"
+            >
+              采纳
+            </n-button>
+            <n-button
+              size="small"
+              :type="decision === 'hold' ? 'primary' : 'default'"
+              :secondary="decision !== 'hold'"
+              data-testid="adopt-decision-hold"
+              @click="decision = 'hold'"
+            >
+              搁置
+            </n-button>
+            <n-button
+              size="small"
+              :type="decision === 'reject' ? 'error' : 'default'"
+              :secondary="decision !== 'reject'"
+              data-testid="adopt-decision-reject"
+              @click="decision = 'reject'"
+            >
+              否决
+            </n-button>
+          </div>
+
+          <n-text
+            v-if="decision === 'hold'"
+            depth="3"
+            style="font-size: 12px"
+            data-testid="adopt-hold-hint"
+          >
+            搁置不写入台账，也不改变提案状态；下次打开仍可再裁决。
+          </n-text>
+
           <n-input
+            v-if="decision !== 'hold'"
             v-model:value="adoptReason"
             type="textarea"
             :rows="3"
             maxlength="500"
             show-count
             data-testid="adopt-reason"
-            placeholder="为什么采纳（必填；这条理由会随裁决进台账）"
+            placeholder="为什么这样裁决（必填；这条理由会随裁决进台账）"
           />
+          <n-checkbox
+            v-if="decision === 'reject'"
+            v-model:checked="rejectConfirmed"
+            data-testid="adopt-reject-confirm"
+          >
+            确认否决：台账写入后不可回写（同一提案再次提交会 409）
+          </n-checkbox>
           <n-alert v-if="adoptError" type="error" data-testid="adopt-error">{{ adoptError }}</n-alert>
+
+          <!-- 拍板的终点断在 strategy 服务：采纳只记账，入库能力对浏览器不可达（F7 步骤 5） -->
+          <NotWired v-bind="NOT_WIRED.strategyAssetImport" testid="adopt-not-wired" />
         </n-space>
         <template #footer>
           <n-space justify="end">
             <n-button size="small" @click="adoptOpen = false">取消</n-button>
             <n-button
+              v-if="decision === 'hold'"
+              size="small"
+              data-testid="adopt-hold-confirm"
+              @click="adoptOpen = false"
+            >
+              搁置（不写入）
+            </n-button>
+            <n-button
+              v-else
               size="small"
               type="primary"
               :loading="submitting"
-              :disabled="!adoptReason.trim() || snapshot === '—'"
+              :disabled="!canSubmit"
               data-testid="adopt-submit"
               @click="submitAdopt"
             >
-              写入台账
+              {{ decision === 'reject' ? '写入否决' : '写入采纳' }}
             </n-button>
           </n-space>
         </template>
@@ -218,6 +278,7 @@ import {
   NAlert,
   NButton,
   NCard,
+  NCheckbox,
   NDescriptions,
   NDescriptionsItem,
   NEmpty,
@@ -249,7 +310,10 @@ import CalibrationPanel from '@/components/review/CalibrationPanel.vue'
 import AdoptionLedger from '@/components/review/AdoptionLedger.vue'
 import VerdictBars from '@/components/review/VerdictBars.vue'
 import EvidenceProbe from '@/components/evidence/EvidenceProbe.vue'
+import NotWired from '@/components/common/NotWired.vue'
+import { NOT_WIRED } from '@/constants/notWired'
 import { groupChallenges, rankAttempts, type ChallengeGroup } from '@/utils/review'
+import { useRefreshKey } from '@/composables/useRefreshKey'
 
 /**
  * B-02 审阅台。
@@ -315,13 +379,36 @@ const adoptReason = ref('')
 const adoptError = ref('')
 const submitting = ref(false)
 
+/**
+ * 拍板三态（F7）：采纳 / 搁置 / 否决。
+ *
+ * - 采纳 / 否决写台账（`adopted` = true / false），理由必填；
+ * - 搁置**不写台账**，只关弹窗 —— 它没有对应的 `adopted` 取值，硬塞一个
+ *   会把「还没决定」记成「否决」，而台账是决策不可回写的地方；
+ * - 否决不可逆（P8），要勾二次确认才放行。
+ */
+type Decision = 'adopt' | 'hold' | 'reject'
+const decision = ref<Decision>('adopt')
+const rejectConfirmed = ref(false)
+
 const snapshot = computed(() => {
   const p = adoptTarget.value ? assessedProbability(adoptTarget.value.verdict) : null
   return p === null ? '—' : p.toFixed(3)
 })
 
+const canSubmit = computed(
+  () =>
+    decision.value !== 'hold' &&
+    adoptReason.value.trim().length > 0 &&
+    snapshot.value !== '—' &&
+    (decision.value !== 'reject' || rejectConfirmed.value),
+)
+
 function describe(e: unknown): string {
   if (e instanceof ApiError && e.status === 409) return '该提案已裁决过（409）：决策不可回写。'
+  if (e instanceof ApiError && (e.status === 400 || e.status === 422)) {
+    return `后端拒收（${e.status}）：${e.message}`
+  }
   if (e instanceof ApiError && e.status === 503) return '采纳台账未接入（503），本次裁决未记录。'
   return e instanceof Error ? e.message : String(e)
 }
@@ -381,6 +468,8 @@ function openAdopt(a: AttemptView) {
   adoptTarget.value = a
   adoptReason.value = ''
   adoptError.value = ''
+  decision.value = 'adopt'
+  rejectConfirmed.value = false
   adoptOpen.value = true
 }
 
@@ -391,6 +480,8 @@ async function submitAdopt() {
     adoptError.value = '这次尝试没有裁决概率，无法记录"当时声称多少把握"。'
     return
   }
+  if (decision.value === 'hold' || !canSubmit.value) return
+  const adopted = decision.value === 'adopt'
   submitting.value = true
   adoptError.value = ''
   try {
@@ -398,12 +489,12 @@ async function submitAdopt() {
       proposal_id: `${runID.value.trim()}:${a.seq}`,
       actor: localStorage.getItem('ql.actor') ?? 'local',
       intervention: adoptReason.value.trim(),
-      adopted: true,
+      adopted,
       claimed_confidence: p,
       result_ref: `exp:${a.experiment_id}`,
     })
     adoptOpen.value = false
-    message.success('裁决已写入台账')
+    message.success(adopted ? '采纳已写入台账' : '否决已写入台账')
   } catch (e) {
     adoptError.value = describe(e)
   } finally {
@@ -413,6 +504,11 @@ async function submitAdopt() {
 
 onMounted(() => {
   if (runID.value) void load()
+})
+
+// `R` 只重拉审阅读面；采纳 / 否决是写操作，不挂快捷键。
+useRefreshKey(() => {
+  if (runID.value.trim()) void load()
 })
 </script>
 
@@ -425,4 +521,5 @@ onMounted(() => {
 .ranked-list { display: flex; flex-direction: column; gap: 12px; }
 .challenge-groups { display: flex; flex-direction: column; gap: 4px; }
 .challenge-group { display: flex; flex-direction: column; gap: 2px; }
+.decision-group { display: flex; gap: 6px; }
 </style>

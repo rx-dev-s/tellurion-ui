@@ -86,6 +86,14 @@ describe('ConsoleHistory — 旧数据没有 status 字段', () => {
   })
 })
 
+describe('ConsoleHistory — 缺收益读数', () => {
+  it('没有 total_return ⇒ 方向位写「未读取」，不画成绿色「多」', () => {
+    const w = mounted([entry({ total_return: null })])
+    expect(tagOf(w, '未读取')).toBeTruthy()
+    expect(tagOf(w, '多')).toBeFalsy()
+  })
+})
+
 describe('ConsoleHistory — 混合列表逐条独立判定', () => {
   it('三条记录三种态，各自标签正确', () => {
     const w = mounted([

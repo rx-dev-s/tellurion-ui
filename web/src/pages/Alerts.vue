@@ -24,18 +24,18 @@
     <n-grid :cols="4" :x-gap="12" :y-gap="12" class="stats-row">
       <n-gi>
         <n-card embedded>
-          <n-statistic label="Channel 数量" :value="stats?.channel_count ?? 0" />
+          <n-statistic label="Channel 数量" :value="stats?.channel_count ?? '未读取'" />
         </n-card>
       </n-gi>
       <n-gi>
         <n-card embedded>
           <n-statistic
             label="History (本次进程)"
-            :value="stats?.history_len ?? 0"
+            :value="stats?.history_len ?? '未读取'"
             :precision="0"
           />
-          <div class="card-sub">
-            Capacity {{ stats?.history_limit ?? 0 }} · 驱逐 {{ stats?.recorder_evicted ?? 0 }}
+          <div v-if="stats" class="card-sub">
+            Capacity {{ stats.history_limit }} · 驱逐 {{ stats.recorder_evicted }}
           </div>
         </n-card>
       </n-gi>
@@ -43,7 +43,7 @@
         <n-card embedded>
           <n-statistic
             label="Critical 告警"
-            :value="criticalCount"
+            :value="criticalCount ?? '未读取'"
             :precision="0"
           />
         </n-card>
@@ -52,7 +52,7 @@
         <n-card embedded>
           <n-statistic
             label="Warning 告警"
-            :value="warningCount"
+            :value="warningCount ?? '未读取'"
             :precision="0"
           />
         </n-card>
@@ -141,6 +141,7 @@ import {
   type AlertSeverity,
   type AlertStatsResponse,
 } from '@/api/alerts'
+import { useRefreshKey } from '@/composables/useRefreshKey'
 
 const message = useMessage()
 const alerts = ref<Alert[]>([])
@@ -189,12 +190,13 @@ function formatTime(ts: string): string {
   return d.toLocaleString('zh-CN', { hour12: false })
 }
 
-const criticalCount = computed(
-  () => stats.value?.by_severity?.critical ?? 0,
-)
-const warningCount = computed(
-  () => stats.value?.by_severity?.warning ?? 0,
-)
+/**
+ * 按等级计数。**读不到返回 null，不返回 0**：`stats` 还没到手、或读面没给
+ * `by_severity` 时，屏幕上必须写「未读取」—— 写 0 等于替读面宣布「一条都没有」，
+ * 那是把「没读到」说成「确认为零」（UI-REDESIGN-READING-SEMANTICS）。
+ */
+const criticalCount = computed<number | null>(() => stats.value?.by_severity?.critical ?? null)
+const warningCount = computed<number | null>(() => stats.value?.by_severity?.warning ?? null)
 const ruleBreakdown = computed(() => stats.value?.by_rule ?? {})
 
 // ── Table columns ──────────────────────────────────────────────────
@@ -301,6 +303,9 @@ onMounted(() => {
   // Cheap because the endpoint is in-memory; no DB hit.
   pollHandle = window.setInterval(refetch, 30_000)
 })
+
+// `R` 只重拉读数；强制评估是写操作，绝不挂在快捷键上。
+useRefreshKey(() => refetch())
 
 onUnmounted(() => {
   if (pollHandle !== undefined) {

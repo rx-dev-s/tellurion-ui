@@ -27,13 +27,26 @@
               >
                 {{ statusTag(item)!.label }}
               </n-tag>
-              <n-tag 
-                :type="(item.total_return ?? 0) >= 0 ? 'success' : 'error'" 
-                size="small" 
-                round 
+              <!-- 收益读数缺失时写「未读取」：补 0 会得到一枚绿色的「+0.00%」，
+                   与「查过且收益为零」逐像素相同 -->
+              <n-tag
+                v-if="readingState(item.total_return) === 'value'"
+                :type="(item.total_return ?? 0) >= 0 ? 'success' : 'error'"
+                size="small"
+                round
                 :bordered="false"
+                data-testid="history-return-tag"
               >
                 {{ fmtPercent(item.total_return) }}
+              </n-tag>
+              <n-tag
+                v-else
+                size="small"
+                round
+                :bordered="false"
+                data-testid="history-return-missing"
+              >
+                未读取
               </n-tag>
               <n-button size="tiny" type="primary" quaternary @click.stop="$emit('view-report', item.id)">
                 查看报告
@@ -90,7 +103,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { NCard, NCollapse, NCollapseItem, NTable, NTag, NSpace, NButton, NEmpty } from 'naive-ui'
-import { fmtPercent, fmtNumber, formatDate } from '@/utils/format'
+import { fmtPercent, fmtNumber, formatDate, readingState } from '@/utils/format'
 import { runStatusTag } from '@/utils/runStatus'
 import type { HistoryEntry, TradeDisplay } from '@/types/api'
 
@@ -123,10 +136,13 @@ function itemTitle(item: HistoryEntry): string {
   return `${stocks} · ${item.strategy || ''}`
 }
 
+function readText(v: number | null | undefined, fmt: (n: number) => string): string {
+  return readingState(v) === 'value' ? fmt(v as number) : '未读取'
+}
+
 function itemDesc(item: HistoryEntry): string {
-  const ret = fmtPercent(item.total_return)
-  const sharpe = fmtNumber(item.sharpe_ratio, 2)
-  const dd = fmtPercent(item.max_drawdown)
+  const sharpe = readText(item.sharpe_ratio, (n) => fmtNumber(n, 2))
+  const dd = readText(item.max_drawdown, fmtPercent)
   let desc = `夏普: ${sharpe} | 最大回撤: ${dd}`
   if (item.created_at) {
     try {

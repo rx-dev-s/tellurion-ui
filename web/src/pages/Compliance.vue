@@ -328,6 +328,7 @@ import {
   type ReductionMethod,
   type ShareholderType,
 } from '@/api/compliance'
+import { useRefreshKey } from '@/composables/useRefreshKey'
 
 const message = useMessage()
 
@@ -625,6 +626,9 @@ function formatTime(ts: string): string {
 }
 
 onMounted(loadStatic)
+
+// `R` 只重拉静态规则五个 GET；不触发适当性核查、异常检测、日报生成这些写动作。
+useRefreshKey(() => void loadStatic())
 </script>
 
 <style scoped>

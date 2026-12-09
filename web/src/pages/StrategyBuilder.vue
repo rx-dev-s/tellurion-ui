@@ -146,15 +146,6 @@
             </n-button>
             <n-button
               block
-              type="primary"
-              :loading="saving"
-              :disabled="!canSave"
-              @click="handleSave"
-            >
-              保存策略
-            </n-button>
-            <n-button
-              block
               type="info"
               ghost
               :disabled="!canSave"
@@ -162,6 +153,9 @@
             >
               跳转回测
             </n-button>
+            <!-- 保存写面在 strategy 服务，core 只登记了策略读面：
+                 不画一个注定 404 的「保存策略」按钮（UI-REDESIGN-STRATEGY） -->
+            <NotWired v-bind="NOT_WIRED.strategySave" testid="builder-save-not-wired" />
           </n-space>
         </n-card>
       </n-gi>
@@ -187,7 +181,8 @@ import {
   NCard, NSpace, NGrid, NGi, NButton, NInput, NInputNumber, NSelect,
   NSlider, NTag, NText, NEmpty, NModal, NCode, NForm, NFormItem, useMessage,
 } from 'naive-ui'
-import { saveStrategy } from '@/api/strategy'
+import NotWired from '@/components/common/NotWired.vue'
+import { NOT_WIRED } from '@/constants/notWired'
 
 const router = useRouter()
 const message = useMessage()
@@ -373,22 +368,9 @@ async function copyPreview() {
   }
 }
 
-// ── Save / backtest ───────────────────────────────────────────────
-const saving = ref(false)
-
-async function handleSave() {
-  if (!canSave.value) return
-  saving.value = true
-  try {
-    const res = await saveStrategy(buildConfig())
-    message.success(`策略已保存：${res.name} (${res.id})`)
-  } catch (e: unknown) {
-    message.error('保存失败: ' + (e instanceof Error ? e.message : String(e)))
-  } finally {
-    saving.value = false
-  }
-}
-
+// ── Backtest hand-off ─────────────────────────────────────────────
+// 「保存策略」已移除：写面（POST /api/strategies）在 strategy 服务，core 未登记，
+// 保留按钮只会 404。这里只做真实可做的一步：把组装好的策略名交给回测页。
 function handleBacktest() {
   if (!canSave.value) return
   // Hand the assembled strategy off to the backtest engine via query

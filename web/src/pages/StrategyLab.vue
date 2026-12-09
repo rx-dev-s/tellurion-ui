@@ -5,10 +5,8 @@
       <n-space align="center" :size="12">
         <n-input v-model:value="searchQuery" placeholder="搜索策略..." clearable style="width:200px" />
         <n-select v-model:value="filterType" :options="typeOptions" style="width:130px" placeholder="全部类型" clearable />
-        <n-select v-model:value="filterPeriod" :options="periodOptions" style="width:120px" placeholder="全部周期" clearable />
         <!-- B-04 三页合一后，「新建」的落点是同一 hub 的「编辑器」tab（那里有
-             策略名称 + 因子权重 + 真实 POST /api/strategies）。此前这里把
-             showCreateModal 置 true 却没有任何弹窗消费它，点击等于空操作。 -->
+             策略名称 + 因子权重 + 回测跳转；保存入口另行标明「未接线」）。 -->
         <n-button type="primary" data-testid="strategy-create" @click="openBuilder">➕ 新建策略</n-button>
       </n-space>
     </div>
@@ -24,7 +22,6 @@
         <p class="card-desc">{{ s.description }}</p>
         <div class="card-actions">
           <n-button size="small" type="primary" @click="runBacktest(s)">📈 回测</n-button>
-          <n-button size="small" quaternary type="error" @click="deleteStrategy(s)">🗑️ 删除</n-button>
         </div>
       </n-card>
     </div>
@@ -36,32 +33,23 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { NCard, NButton, NInput, NSelect, NSpace, NTag, NEmpty, useMessage, useDialog } from 'naive-ui'
+import { NCard, NButton, NInput, NSelect, NSpace, NTag, NEmpty, useMessage } from 'naive-ui'
 import { getStrategies } from '@/api/strategy'
 import { strategyTabLocation } from '@/utils/strategyHub'
 import type { Strategy } from '@/types/api'
 
 const router = useRouter()
 const message = useMessage()
-const dialog = useDialog()
 
 const loading = ref(false)
 const strategies = ref<Strategy[]>([])
 const searchQuery = ref('')
 const filterType = ref<string | null>(null)
-const filterPeriod = ref<string | null>(null)
 
 const typeOptions = [
   { label: '传统策略', value: 'classic' },
   { label: '机器学习', value: 'ml' },
   { label: '自定义策略', value: 'custom' },
-]
-
-const periodOptions = [
-  { label: '日线', value: '1d' },
-  { label: '小时线', value: '1h' },
-  { label: '分钟线', value: '15m' },
-  { label: 'Tick', value: 'tick' },
 ]
 
 const filteredStrategies = computed(() => {
@@ -103,19 +91,6 @@ async function runBacktest(strategy: Strategy) {
   router.push({
     name: 'backtest',
     query: { strategy: strategy.name || strategy.id, stock: '600000.SH', start: '2024-01-01', end: '2024-12-31' },
-  })
-}
-
-function deleteStrategy(s: Strategy) {
-  dialog.warning({
-    title: '确认删除',
-    content: `确定要删除策略 "${s.name}" 吗？`,
-    positiveText: '删除',
-    negativeText: '取消',
-    onPositiveClick: () => {
-      strategies.value = strategies.value.filter(x => x.id !== s.id)
-      message.success(`已删除 ${s.name}`)
-    },
   })
 }
 </script>

@@ -5,6 +5,7 @@ import {
   getBacktestReport,
   type JobResponse,
 } from '@/api/backtest'
+import { serverBodyText } from '@/api/client'
 import type { BacktestResult, LockedParams } from '@/types/api'
 
 export type JobStatus = 'idle' | 'submitting' | 'pending' | 'running' | 'completed' | 'failed' | 'cancelled' | 'timeout'
@@ -219,10 +220,19 @@ export function useAsyncBacktest() {
     } catch (e: unknown) {
       console.error('[AsyncBacktest] Submit error', e)
       state.value.status = 'failed'
-      state.value.error = e instanceof Error ? e.message : '提交回测任务失败'
+      const body = (e as { body?: Record<string, unknown> })?.body
+      /**
+       * 503 的原话必须留下（UI-REDESIGN-BACKTEST 断言 2）：`api/client` 对 5xx
+       * 一律落状态码模板（信息泄露收口），但「异步回测需要 ORCHESTRATION_URL」
+       * 这类点名配置的文案正是用户唯一能据此改配置的线索，模板会把它们抹掉。
+       * 所以这里从 `body` 里把后端原文取回来，只在确实有原文时前置它。
+       */
+      const serverText = serverBodyText(body)
+      const status = (e as { status?: number })?.status
+      const fallback = e instanceof Error ? e.message : '提交回测任务失败'
+      state.value.error = status === 503 && serverText ? `${serverText}（503）` : fallback
       // 提交被拒的 code 留在 state 上：页面按 code 分读（drift 要点名键与两值），
       // 不只是把一句文案塞进进度条。
-      const body = (e as { body?: Record<string, unknown> })?.body
       state.value.errorCode = typeof body?.code === 'string' ? body.code : null
       state.value.progress = 0
     }

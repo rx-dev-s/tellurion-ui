@@ -83,7 +83,13 @@
             <td>{{ gateNameText(gate) }}</td>
             <td>{{ classText(gate) }}</td>
             <td>
+              <!-- not_evaluated 走公共的「未评估」档：既不是绿也不是红，不是中性灰 -->
+              <NotEvaluated
+                v-if="gate?.status === 'not_evaluated'"
+                :data-testid="`risk-chain-gate-status-${i}`"
+              />
               <span
+                v-else
                 class="rc-status"
                 :class="`rc-status--${gateStatusKey(gate)}`"
                 :data-testid="`risk-chain-gate-status-${i}`"
@@ -104,6 +110,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { GateAssessment, RiskChainReport } from '@/api/execution'
+import NotEvaluated from '@/components/common/NotEvaluated.vue'
 
 /**
  * 闸门链结论面板（只读展示，不做任何派生）。

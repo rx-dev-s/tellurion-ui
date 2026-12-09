@@ -1,33 +1,44 @@
 <template>
   <div class="bt-page">
-    <BacktestForm
-      :strategy="form.strategy"
-      :stock-pool="form.stockPool"
-      :start-date="form.startDate"
-      :end-date="form.endDate"
-      :initial-capital="form.initialCapital"
-      :commission-rate="form.commissionRate"
-      :slippage-rate="form.slippageRate"
-      :loading="isRunning"
-      :strategies="strategiesCache"
-      @update:strategy="form.strategy = $event"
-      @update:stock-pool="form.stockPool = $event"
-      @update:start-date="form.startDate = $event"
-      @update:end-date="form.endDate = $event"
-      @update:initial-capital="form.initialCapital = $event"
-      @update:commission-rate="form.commissionRate = $event"
-      @update:slippage-rate="form.slippageRate = $event"
-      @submit="runBacktest"
-    />
+    <!-- 左栏：参数与历史；右栏：作业条与报告（`docs/design/redesign/pages/backtest.md` §3） -->
+    <aside class="bt-left">
+      <BacktestForm
+        :strategy="form.strategy"
+        :stock-pool="form.stockPool"
+        :start-date="form.startDate"
+        :end-date="form.endDate"
+        :initial-capital="form.initialCapital"
+        :commission-rate="form.commissionRate"
+        :slippage-rate="form.slippageRate"
+        :loading="isRunning"
+        :strategies="strategiesCache"
+        @update:strategy="form.strategy = $event"
+        @update:stock-pool="form.stockPool = $event"
+        @update:start-date="form.startDate = $event"
+        @update:end-date="form.endDate = $event"
+        @update:initial-capital="form.initialCapital = $event"
+        @update:commission-rate="form.commissionRate = $event"
+        @update:slippage-rate="form.slippageRate = $event"
+        @submit="runBacktest"
+      />
 
-    <ParamLockPanel />
+      <ParamLockPanel />
 
-    <div class="mode-toggle">
-      <n-button-group size="tiny">
-        <n-button :type="asyncMode ? 'default' : 'primary'" size="tiny" @click="asyncMode = false">同步</n-button>
-        <n-button :type="asyncMode ? 'primary' : 'default'" size="tiny" @click="asyncMode = true">异步</n-button>
-      </n-button-group>
-    </div>
+      <div class="mode-toggle">
+        <n-button-group size="tiny">
+          <n-button :type="asyncMode ? 'default' : 'primary'" size="tiny" @click="asyncMode = false">同步</n-button>
+          <n-button :type="asyncMode ? 'primary' : 'default'" size="tiny" @click="asyncMode = true">异步</n-button>
+        </n-button-group>
+      </div>
+
+      <BacktestHistory
+        :history="backtestStore.history"
+        @clear="backtestStore.clearHistory()"
+        @view-report="loadReport"
+      />
+    </aside>
+
+    <section class="bt-right">
 
     <!-- V-40.P2：参数锁定的拒绝要按 code 分开读（未锁定 / 不合规 / 改过），
          drift 还要把键与两个值摆出来 —— 只弹一句 toast 等于把「差在哪」丢了。 -->
@@ -62,9 +73,7 @@
         <n-space align="center">
           <!-- K9：状态标签由 result.status 三值决定（不是 result.id 是否存在 ——
                id 是身份不是结论，invalid / failed 的运行同样带 id） -->
-          <n-tag :type="statusTag.type" size="small" data-testid="result-status-tag">
-            {{ statusTag.label }}{{ result.id ? ` · ID: ${result.id}` : ' · 未持久化' }}
-          </n-tag>
+          <StatusBadge :status="resultStatus" data-testid="result-status-tag">{{ result.id ? ` · ID: ${result.id}` : ' · 未持久化' }}</StatusBadge>
           <!-- V-40.P2：这次运行的参数是锁定的，锁的是哪一版口径（档案保存时间） -->
           <n-tag v-if="runLock" type="info" size="small" :bordered="false" data-testid="run-lock-badge">
             参数已锁定
@@ -84,6 +93,7 @@
             ghost
             :disabled="!result.id || exporting"
             :loading="exporting"
+            data-testid="export-html"
             @click="onExportHtml"
           >
             <n-icon><DownloadOutline /></n-icon>
@@ -94,6 +104,7 @@
             type="primary"
             ghost
             :disabled="compareIds.length < 2"
+            data-testid="go-compare"
             @click="goCompare"
           >
             <n-icon><GitCompareOutline /></n-icon>
@@ -149,12 +160,7 @@
         <n-button size="small" @click="loadError = ''; fromQuickRun = false">确定</n-button>
       </template>
     </n-alert>
-
-    <BacktestHistory
-      :history="backtestStore.history"
-      @clear="backtestStore.clearHistory()"
-      @view-report="loadReport"
-    />
+    </section>
   </div>
 </template>
 
@@ -166,9 +172,10 @@ import { DownloadOutline, GitCompareOutline } from '@vicons/ionicons5'
 import { useBacktestStore } from '@/stores/backtest'
 import { runBacktest as apiRunBacktest, getBacktestReport, getOHLCV, exportHtml, type OHLCVAPIResponse, type OHLCVDataPoint } from '@/api/backtest'
 import { getStrategies } from '@/api/strategy'
-import { fmtPercent, fmtNumber } from '@/utils/format'
+import { fmtPercent, fmtNumber, readingState } from '@/utils/format'
 // A-07：三值的颜色/措辞与无效原因的人话化都在 utils/runStatus，全站一份
-import { invalidReasonLabel, statusTagFor } from '@/utils/runStatus'
+import { invalidReasonLabel } from '@/utils/runStatus'
+import StatusBadge from '@/components/common/StatusBadge.vue'
 import { loadCompareIds, saveCompareIds } from '@/constants/backtest'
 import type { BacktestResult, PortfolioPoint, Trade, Strategy } from '@/types/api'
 import BacktestForm from '@/components/backtest/BacktestForm.vue'
@@ -307,16 +314,47 @@ const BACKTEST_EVIDENCE_REASON =
 
 const safeMetrics = computed(() => result.value?.metrics || null)
 
+/** 缺键 / `null` 写「未读取」：0 是读数，缺失不是（UI-REDESIGN-BACKTEST 断言 4） */
+function metricText(v: number | null | undefined, fmt: (n: number) => string): string {
+  return readingState(v) === 'value' ? fmt(v as number) : '未读取'
+}
+
+/** 缺失读数不染色：绿/红是结论，没读到就没有结论 */
+function metricCls(v: number | null | undefined): string {
+  if (readingState(v) !== 'value') return ''
+  return (v as number) >= 0 ? 'positive' : 'negative'
+}
+
 const resultMetrics = computed(() => {
   if (!result.value) return []
   const r = result.value
   const evidence = { hash: null, reason: BACKTEST_EVIDENCE_REASON }
   return [
-    { label: '总收益率', value: fmtPercent(r.total_return), cls: (r.total_return ?? 0) >= 0 ? 'positive' : 'negative', evidence },
-    { label: '年化收益', value: fmtPercent(r.annual_return), cls: (r.annual_return ?? 0) >= 0 ? 'positive' : 'negative', evidence },
-    { label: '夏普比率', value: fmtNumber(r.sharpe_ratio, 2), cls: '', evidence },
-    { label: '最大回撤', value: fmtPercent(r.max_drawdown), cls: 'negative', evidence },
-    { label: 'Calmar 比率', value: fmtNumber(r.calmar_ratio, 2), cls: '', evidence },
+    {
+      label: '总收益率',
+      value: metricText(r.total_return, fmtPercent),
+      cls: metricCls(r.total_return),
+      evidence,
+    },
+    {
+      label: '年化收益',
+      value: metricText(r.annual_return, fmtPercent),
+      cls: metricCls(r.annual_return),
+      evidence,
+    },
+    { label: '夏普比率', value: metricText(r.sharpe_ratio, (n) => fmtNumber(n, 2)), cls: '', evidence },
+    {
+      label: '最大回撤',
+      value: metricText(r.max_drawdown, fmtPercent),
+      cls: readingState(r.max_drawdown) === 'value' ? 'negative' : '',
+      evidence,
+    },
+    {
+      label: 'Calmar 比率',
+      value: metricText(r.calmar_ratio, (n) => fmtNumber(n, 2)),
+      cls: '',
+      evidence,
+    },
   ]
 })
 
@@ -327,8 +365,6 @@ const resultStatus = computed(() => result.value?.status ?? '')
 const isInvalidResult = computed(() => resultStatus.value === 'invalid')
 const isFailedResult = computed(() => resultStatus.value === 'failed')
 const invalidReasons = computed(() => result.value?.invalid_reasons ?? [])
-
-const statusTag = computed(() => statusTagFor(resultStatus.value))
 
 watch(() => asyncState.value.result, (newResult) => {
   if (newResult) {
@@ -561,15 +597,26 @@ function goCompare() {
 .bt-page {
   max-width: 1400px;
   margin: 0 auto;
+  display: grid;
+  grid-template-columns: 360px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.bt-left,
+.bt-right {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 16px;
+  min-width: 0;
+}
+@media (max-width: 1100px) {
+  .bt-page { grid-template-columns: 1fr; }
 }
 .results-section { display: flex; flex-direction: column; gap: 16px; }
 /* A-07 断言 6：invalid 的原因列表用站点给 invalid 定的色（--q-warning） */
 .invalid-reasons { color: var(--q-warning); }
 .empty-state { padding: 60px 0; }
-.mode-toggle { display: flex; justify-content: flex-end; }
+.mode-toggle { display: flex; justify-content: flex-start; }
 .lock-drift { margin-top: 6px; font-size: 12px; font-variant-numeric: tabular-nums; }
 .run-lock-detail { font-size: 12px; }
 </style>

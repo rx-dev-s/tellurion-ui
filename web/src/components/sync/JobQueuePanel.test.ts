@@ -163,6 +163,35 @@ describe('详情抽屉', () => {
     expect(w.find('[data-testid="queue-detail-params"]').text()).toContain('000001.SZ')
     w.unmount()
   })
+
+  it('?job= 深链：不在当前列表里也能回读并打开详情（UI-REDESIGN-DATA）', async () => {
+    api.listSyncJobs.mockResolvedValue({ jobs: [], count: 0 })
+    api.getSyncJob.mockResolvedValue(
+      j({ id: 'deep-1', status: 'failed', error_message: 'deep link error' }),
+    )
+
+    const w = mount(JobQueuePanel, { ...mountOptions, props: { initialJobId: 'deep-1' } })
+    await flushPromises()
+
+    expect(api.getSyncJob).toHaveBeenCalledWith('deep-1')
+    expect(w.find('[data-testid="queue-detail-error"]').text()).toContain('deep link error')
+    w.unmount()
+  })
+
+  it('打开 / 关闭详情会向外发 open / close（页面据此维护 ?job=）', async () => {
+    api.getSyncJob.mockResolvedValue(j({ id: 'a', status: 'running' }))
+    const w = await mountPanel([j({ id: 'a', status: 'running' })])
+
+    await w.find('[data-testid="queue-detail-a"]').trigger('click')
+    await flushPromises()
+    expect(w.emitted('open')).toEqual([['a']])
+
+    const drawer = w.findComponent({ name: 'Drawer' })
+    drawer.vm.$emit('update:show', false)
+    await flushPromises()
+    expect(w.emitted('close')).toHaveLength(1)
+    w.unmount()
+  })
 })
 
 describe('取消 / 重试（断言 1 的后两腿）', () => {

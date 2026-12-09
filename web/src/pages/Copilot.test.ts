@@ -109,7 +109,7 @@ describe('Copilot 失败终态：只对着认出来的原因说', () => {
     w.unmount()
   })
 
-  it('闸门拦下且坐标可读：挂出放行入口，坐标就是资产登记那两个值', async () => {
+  it('闸门拦下且坐标可读：挂出坐标与「未接线」说明，但没有任何可点按钮', async () => {
     vi.mocked(copilotApi.pollCopilotJob).mockResolvedValue({
       job_id: 'job-abcdef123456',
       status: 'sandbox_rejected',
@@ -124,8 +124,9 @@ describe('Copilot 失败终态：只对着认出来的原因说', () => {
     const gate = w.get('[data-testid="promote-gate"]')
     expect(gate.text()).toContain('st_x')
     expect(gate.text()).toContain('abc')
-    // 未登录时按钮必须是禁用的：不许让人点出一个注定 401 的按钮
-    expect(w.get('[data-testid="promote-btn"]').attributes('disabled')).toBeDefined()
+    // 放行路由在 core 不存在：给按钮等于给一个注定 404 的入口
+    expect(gate.findAll('button')).toHaveLength(0)
+    expect(gate.text()).toContain('放行（promote）未接线')
     w.unmount()
   })
 

@@ -206,4 +206,48 @@ describe('A-09 纸交易观测台', () => {
     expect(w.find('[data-testid="risk-chain-unavailable"]').exists()).toBe(true)
     expect(w.find('[data-testid="risk-chain-gates"]').exists()).toBe(false)
   })
+
+  it('订单行内取消：调用 cancel 后回读四块（动作后回读，不靠本地改状态）', async () => {
+    okAll()
+    vi.mocked(execApi.listOrders).mockResolvedValue({
+      orders: [{ ...order, status: 'pending' }],
+      count: 1,
+    })
+    vi.mocked(execApi.cancelOrder).mockResolvedValue({ order_id: 'o-1', status: 'cancelled' })
+
+    const w = mountPage()
+    await flushPromises()
+
+    const cancelBtn = w.find('[data-testid="cancel-order-o-1"]')
+    expect(cancelBtn.exists()).toBe(true)
+    await cancelBtn.trigger('click')
+    await flushPromises()
+
+    expect(execApi.cancelOrder).toHaveBeenCalledWith('o-1')
+    // 回读：订单/持仓/账户/信号各再读一次
+    expect(vi.mocked(execApi.listOrders).mock.calls.length).toBe(2)
+    expect(vi.mocked(execApi.getPositions).mock.calls.length).toBe(2)
+    expect(vi.mocked(execApi.getAccount).mock.calls.length).toBe(2)
+    expect(vi.mocked(execApi.listSignals).mock.calls.length).toBe(2)
+    w.unmount()
+  })
+
+  it('已成交的订单没有取消入口（不画一个只会 4xx 的按钮）', async () => {
+    okAll()
+    const w = mountPage()
+    await flushPromises()
+
+    expect(w.find('[data-testid="cancel-order-o-1"]').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('没有「一键平仓」：平仓只有紧急平仓，且必须走二次确认', async () => {
+    okAll()
+    const w = mountPage()
+    await flushPromises()
+
+    expect(w.text()).not.toContain('一键平仓')
+    expect(w.text()).toContain('紧急平仓')
+    w.unmount()
+  })
 })

@@ -220,6 +220,7 @@ import {
   unloadPlugin,
   type PluginInfo,
 } from '@/api/plugins'
+import { useRefreshKey } from '@/composables/useRefreshKey'
 
 // ── 鉴权状态 ───────────────────────────────────────────────────────
 const authStatus = ref<AuthStatus | null>(null)
@@ -503,6 +504,13 @@ function formatTime(ts: string | null): string {
 onMounted(async () => {
   await loadStatus()
   await Promise.all([loadUsers(), loadAudit(), loadPlugins()])
+})
+
+// `R` 只重拉四块只读面（鉴权状态 / 用户 / 审计 / 插件清单）；
+// 不动创建用户、加卸载插件、首次管理员引导这些写动作。
+useRefreshKey(() => {
+  void loadStatus()
+  void Promise.all([loadUsers(), loadAudit(), loadPlugins()])
 })
 </script>
 

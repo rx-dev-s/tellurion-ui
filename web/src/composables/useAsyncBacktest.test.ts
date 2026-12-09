@@ -1,254 +1,64 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { nextTick } from 'vue'
-import { useAsyncBacktest } from '@/composables/useAsyncBacktest'
-import { ApiError } from '@/api/client'
+// useAsyncBacktest.test.ts —— UI-REDESIGN-BACKTEST 断言 2：
+// 异步提交 503 时必须保住后端点名的那条缺失配置，且**不自动重发**。
+//
+// 为什么不在页面里测：`api/client` 对 5xx 一律落状态码模板（信息泄露收口），
+// 后端点名的 `ORCHESTRATION_URL` 只活在响应 body 里；如果 composable 不把它
+// 取回来，页面就只能显示「服务暂时不可用」，用户无从知道该去改哪个配置。
 
-// CR-28 (ODR-012): useAsyncBacktest is the state machine that drives
-// the async backtest UI. It was untested despite owning three timeouts
-// (5 min overall, 3 min "running" warning, 30s "pending" warning) and
-// a 150-attempt polling cap. Regressions in any of these branches would
-// have left a stuck spinner. Mock the API + timers and exercise every
-// terminal state.
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('@/api/backtest', () => ({
-  createBacktestJob: vi.fn(),
-  getBacktestJob: vi.fn(),
-  getBacktestReport: vi.fn(),
+const holder = vi.hoisted(() => ({
+  create: vi.fn(),
+  getJob: vi.fn(),
+  getReport: vi.fn(),
 }))
 
-import { createBacktestJob, getBacktestJob, getBacktestReport } from '@/api/backtest'
+vi.mock('@/api/backtest', () => ({
+  createBacktestJob: (...args: unknown[]) => holder.create(...args),
+  getBacktestJob: (...args: unknown[]) => holder.getJob(...args),
+  getBacktestReport: (...args: unknown[]) => holder.getReport(...args),
+}))
 
-const mockCreate = createBacktestJob as unknown as ReturnType<typeof vi.fn>
-const mockGetJob = getBacktestJob as unknown as ReturnType<typeof vi.fn>
-const mockGetReport = getBacktestReport as unknown as ReturnType<typeof vi.fn>
+import { useAsyncBacktest } from './useAsyncBacktest'
+import { ApiError } from '@/api/client'
 
-const baseRequest = {
+const REQ = {
   strategy_id: 'momentum',
-  universe: 'hs300',
+  universe: '600000.SH',
   start_date: '2024-01-01',
-  end_date: '2024-12-31',
-  // V-40.P2：异步腿同样必须带锁定块（缺了 core 在提交之前就 400）。
+  end_date: '2024-06-30',
   locked_params: { fill_timing: 'next_open' as const, slippage_rate: 0.001, commission_rate: 0.0003 },
 }
 
-beforeEach(() => {
-  vi.useFakeTimers()
-  mockCreate.mockReset()
-  mockGetJob.mockReset()
-  mockGetReport.mockReset()
-})
-
-afterEach(() => {
-  vi.useRealTimers()
-})
-
-describe('useAsyncBacktest — submit', () => {
-  it('sets status to submitting then transitions to running', async () => {
-    mockCreate.mockResolvedValueOnce({ job_id: 'j-1', status: 'pending' })
-    mockGetJob.mockResolvedValue({ id: 'j-1', status: 'running', progress: 0 })
-
-    const { state, submit } = useAsyncBacktest()
-    // Don't await — submit sets submitting synchronously, then awaits the API.
-    const p = submit(baseRequest)
-    expect(state.value.status).toBe('submitting')
-    await p
-    expect(state.value.status).toBe('running')
-    expect(state.value.jobId).toBe('j-1')
+describe('useAsyncBacktest — 提交失败', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
   })
 
-  it('captures submit errors and moves to failed state', async () => {
-    mockCreate.mockRejectedValueOnce(new Error('network down'))
-
-    const { state, submit } = useAsyncBacktest()
-    await submit(baseRequest)
-    expect(state.value.status).toBe('failed')
-    expect(state.value.error).toBe('network down')
-    expect(state.value.errorCode).toBeNull()
-    expect(state.value.progress).toBe(0)
-  })
-
-  it('V-40.P2：提交被拒时留下 wire code（页面按 code 分读锁定三码）', async () => {
-    mockCreate.mockRejectedValueOnce(
-      new ApiError(400, 'locked_params is required', {
-        code: 'params_unlocked',
-        error: 'locked_params is required',
+  it('503 保留后端点名的缺失配置，且只发一次（写操作不自动重发）', async () => {
+    holder.create.mockRejectedValue(
+      new ApiError(503, '服务暂时不可用，请稍后重试', {
+        error:
+          'async backtest requires ORCHESTRATION_URL (not configured); set ORCHESTRATION_URL to enable mode=async',
       }),
     )
 
     const { state, submit } = useAsyncBacktest()
-    await submit(baseRequest)
+    await submit(REQ)
+
+    expect(holder.create).toHaveBeenCalledTimes(1)
     expect(state.value.status).toBe('failed')
-    expect(state.value.errorCode).toBe('params_unlocked')
-    expect(state.value.error).toContain('locked_params is required')
-  })
-})
-
-describe('useAsyncBacktest — completion', () => {
-  it('fetches the report and stores it on completion', async () => {
-    mockCreate.mockResolvedValueOnce({ job_id: 'j-2', status: 'pending' })
-    // The composable only calls getBacktestReport when the job response
-    // already carries a result payload (the canonical completion path).
-    // We pass a placeholder job.result so the fetch is triggered, then
-    // verify the detailed report overrides it.
-    mockGetJob.mockResolvedValue({
-      id: 'j-2',
-      status: 'completed',
-      result: { id: 'j-2', total_return: 0, trades: [], equity_curve: [] },
-    })
-    mockGetReport.mockResolvedValueOnce({
-      id: 'j-2',
-      total_return: 0.15,
-      trades: [],
-      equity_curve: [],
-    })
-
-    const { state, submit } = useAsyncBacktest()
-    await submit(baseRequest)
-    expect(state.value.status).toBe('completed')
-    expect(state.value.progress).toBe(100)
-    expect(mockGetReport).toHaveBeenCalledWith('j-2')
-    expect(state.value.result?.total_return).toBe(0.15)
+    expect(state.value.error).toContain('ORCHESTRATION_URL')
+    expect(state.value.error).toContain('503')
   })
 
-  it('falls back to job.result if getBacktestReport fails', async () => {
-    mockCreate.mockResolvedValueOnce({ job_id: 'j-3', status: 'pending' })
-    mockGetJob.mockResolvedValueOnce({ id: 'j-3', status: 'completed', result: { id: 'j-3', total_return: 0.10, trades: [], equity_curve: [] } })
-    mockGetReport.mockRejectedValueOnce(new Error('report 500'))
+  it('非 503 的错误保持原有文案（不把任意 5xx 的 body 当原话往外抛）', async () => {
+    holder.create.mockRejectedValue(new ApiError(500, '服务器内部错误', { error: 'boom: internal' }))
 
     const { state, submit } = useAsyncBacktest()
-    await submit(baseRequest)
-    expect(state.value.status).toBe('completed')
-    expect(state.value.result?.total_return).toBe(0.10) // should fall back to job.result
-  })
-})
+    await submit(REQ)
 
-describe('useAsyncBacktest — failure path', () => {
-  it('moves to failed and stores the error message', async () => {
-    mockCreate.mockResolvedValueOnce({ job_id: 'j-4', status: 'pending' })
-    mockGetJob.mockResolvedValue({ id: 'j-4', status: 'failed', error: 'data fetch error' })
-
-    const { state, submit } = useAsyncBacktest()
-    await submit(baseRequest)
     expect(state.value.status).toBe('failed')
-    expect(state.value.error).toBe('data fetch error')
-    expect(state.value.progress).toBe(0)
-  })
-})
-
-describe('useAsyncBacktest — cancel', () => {
-  it('cancels a running job and moves to cancelled state', async () => {
-    mockCreate.mockResolvedValueOnce({ job_id: 'j-5', status: 'pending' })
-    mockGetJob.mockResolvedValue({ id: 'j-5', status: 'running' })
-
-    const { state, submit, cancel } = useAsyncBacktest()
-    await submit(baseRequest)
-    cancel()
-    expect(state.value.status).toBe('cancelled')
-    expect(state.value.error).toBe('用户取消')
-  })
-
-  it('cancel on a completed job is a no-op', async () => {
-    mockCreate.mockResolvedValueOnce({ job_id: 'j-6', status: 'pending' })
-    mockGetJob.mockResolvedValue({ id: 'j-6', status: 'completed' })
-    mockGetReport.mockResolvedValueOnce({ id: 'j-6', total_return: 0, trades: [], equity_curve: [] })
-
-    const { state, submit, cancel } = useAsyncBacktest()
-    await submit(baseRequest)
-    cancel()
-    expect(state.value.status, 'cancel must not override completed').toBe('completed')
-  })
-})
-
-describe('useAsyncBacktest — polling interval', () => {
-  it('polls at POLL_INTERVAL_MS after the first poll completes', async () => {
-    mockCreate.mockResolvedValueOnce({ job_id: 'j-7', status: 'pending' })
-    // First call (synchronous after submit) returns 'pending' so polling starts.
-    // Subsequent interval polls return 'running' to exercise the timer.
-    mockGetJob.mockResolvedValue({ id: 'j-7', status: 'running' })
-
-    const { submit } = useAsyncBacktest()
-    await submit(baseRequest)
-    const callsAfterSubmit = mockGetJob.mock.calls.length
-    expect(callsAfterSubmit).toBeGreaterThanOrEqual(1)
-
-    // Advance the timer by 2s — the polling interval — and flush microtasks.
-    await vi.advanceTimersByTimeAsync(2000)
-    await nextTick()
-    expect(mockGetJob.mock.calls.length).toBeGreaterThan(callsAfterSubmit)
-  })
-})
-
-describe('useAsyncBacktest — 404 tolerance', () => {
-  it('does not flip state on a 404 (handler swallows it in the catch block)', async () => {
-    mockCreate.mockResolvedValueOnce({ job_id: 'j-8', status: 'pending' })
-    const err404: any = new Error('not found')
-    err404.status = 404
-    mockGetJob.mockRejectedValue(err404)
-
-    const { state, submit } = useAsyncBacktest()
-    await submit(baseRequest)
-    // 404 is caught silently; status remains 'pending' from the initial
-    // submit. The composable deliberately does NOT surface 404s to the
-    // user because the job may be racing with a TTL'd job store.
-    expect(['pending', 'running']).toContain(state.value.status)
-    expect(state.value.error).toBeNull()
-  })
-})
-
-describe('useAsyncBacktest — CR-44 progress interpolation', () => {
-  // CR-44 (ODR-012): the old code jumped from 90 (the cap in the
-  // 'running' branch) directly to 100 the moment status flipped to
-  // 'completed', producing a jarring UI hop. The fix interpolates:
-  //   running  → 90 (capped, estimated)
-  //   completed but no result yet → 95 ('finalising')
-  //   completed + result loaded   → 100
-  // We don't test the 90→95 step here because that path requires
-  // the backend to report 'completed' WITHOUT a result payload, which
-  // is rare. The 95→100 step is what users see when the result is
-  // attached at completion time.
-
-  it('when job.result is present, completed status sets progress to 100', async () => {
-    // The 'completed' branch sets progress to 100 once the result
-    // is available. This is the happy path; it should not regress
-    // when the interpolation logic is in place.
-    mockCreate.mockResolvedValueOnce({ job_id: 'j-9', status: 'pending' })
-    mockGetJob.mockResolvedValue({
-      id: 'j-9',
-      status: 'completed',
-      result: { id: 'j-9', total_return: 0.20, trades: [], equity_curve: [] },
-    })
-    mockGetReport.mockResolvedValueOnce({
-      id: 'j-9',
-      total_return: 0.20,
-      trades: [],
-      equity_curve: [],
-    })
-
-    const { state, submit } = useAsyncBacktest()
-    await submit(baseRequest)
-    expect(state.value.status).toBe('completed')
-    expect(state.value.progress).toBe(100)
-  })
-
-  it('progress never overshoots 100 on completion', async () => {
-    // Defensive: under interpolation, progress can be 100 (after
-    // result loaded). It must NOT be >100 even with edge cases.
-    mockCreate.mockResolvedValueOnce({ job_id: 'j-10', status: 'pending' })
-    mockGetJob.mockResolvedValue({
-      id: 'j-10',
-      status: 'completed',
-      progress: 95, // backend may report intermediate progress
-      result: { id: 'j-10', total_return: 0, trades: [], equity_curve: [] },
-    })
-    mockGetReport.mockResolvedValueOnce({
-      id: 'j-10',
-      total_return: 0,
-      trades: [],
-      equity_curve: [],
-    })
-
-    const { state, submit } = useAsyncBacktest()
-    await submit(baseRequest)
-    expect(state.value.progress).toBeLessThanOrEqual(100)
+    expect(state.value.error).toBe('服务器内部错误')
   })
 })

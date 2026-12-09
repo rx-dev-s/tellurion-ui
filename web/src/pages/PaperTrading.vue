@@ -126,10 +126,12 @@ import {
   NPageHeader,
   NSpace,
   NTag,
+  useMessage,
 } from 'naive-ui'
 import EmergencyFlatten from '@/components/paper/EmergencyFlatten.vue'
 import ManualOrderPanel from '@/components/paper/ManualOrderPanel.vue'
 import {
+  cancelOrder,
   getAccount,
   getPositions,
   listOrders,
@@ -140,6 +142,7 @@ import {
   type Position,
   type SignalDirection,
 } from '@/api/execution'
+import { useRefreshKey } from '@/composables/useRefreshKey'
 
 /**
  * A-09 纸交易观测台（F16）。
@@ -155,6 +158,8 @@ const account = ref<AccountSummary>({})
 const signals = ref<ExternalSignal[]>([])
 /** 读面失败（含 503 未接）与「空流」是两件事，不能都画成空状态 */
 const signalsUnavailable = ref(false)
+const cancelling = ref('')
+const message = useMessage()
 
 const accountEntries = computed(() => Object.entries(account.value))
 
@@ -220,7 +225,50 @@ const orderColumns: DataTableColumns<OrderResult> = [
   { title: '均价', key: 'avg_price', width: 90, render: (r) => fmtNum(r.avg_price, 4) },
   { title: '佣金', key: 'commission', width: 90, render: (r) => fmtNum(r.commission) },
   { title: '时间', key: 'timestamp', render: (r) => fmtTime(r.timestamp) },
+  {
+    title: '操作',
+    key: 'actions',
+    width: 90,
+    // 只有还能撤的订单才给取消入口：已成交 / 已撤 / 已拒的单子没有可撤的东西，
+    // 画一个按钮只会在点击时换来 4xx 原文。
+    render: (r) =>
+      CANCELLABLE.has(r.status)
+        ? h(
+            NButton,
+            {
+              size: 'tiny',
+              secondary: true,
+              type: 'error',
+              loading: cancelling.value === r.order_id,
+              'data-testid': `cancel-order-${r.order_id}`,
+              onClick: () => cancelOrderRow(r.order_id),
+            },
+            { default: () => '取消' },
+          )
+        : '—',
+  },
 ]
+
+/** 后端订单状态里仍可撤销的那几种；其余状态不给取消入口 */
+const CANCELLABLE = new Set(['pending', 'submitted', 'partial', 'partially_filled', 'open'])
+
+/**
+ * 行内取消（动作后回读）：POST 成功不代表订单已撤，必须重新读四块，
+ * 屏幕上呈现的是后端回来的状态；失败不自动重发。
+ */
+async function cancelOrderRow(orderId: string) {
+  if (cancelling.value) return
+  cancelling.value = orderId
+  try {
+    await cancelOrder(orderId)
+    message.success('取消请求已提交')
+    await loadAll()
+  } catch (e: unknown) {
+    message.error(`取消失败：${describeError(e)}`)
+  } finally {
+    cancelling.value = ''
+  }
+}
 
 const positionColumns: DataTableColumns<Position> = [
   { title: '标的', key: 'symbol', width: 100 },
@@ -262,6 +310,11 @@ const signalColumns: DataTableColumns<ExternalSignal> = [
 ]
 
 onMounted(loadAll)
+
+// `R` 只重拉四个读面（订单 / 持仓 / 账户 / 信号），不重发下单与取消。
+useRefreshKey(() => {
+  void loadAll()
+})
 </script>
 
 <style scoped>

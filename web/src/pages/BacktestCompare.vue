@@ -63,32 +63,6 @@
         </n-space>
       </n-alert>
 
-      <!-- A-07 断言 4：被排除项与其原因必须显式呈现。这条与上面那条**不能合并**
-           —— "没加载出来"和"跑完了但被判无效"是两回事，混成一框等于把
-           "这项不可信"降级成"这项缺席"。后端早就把 invalid 从 entries 里摘出来
-           单发了（compare.go 的 CompareInvalidEntry），而前端类型里没这个字段，
-           于是它从对比表里消失且不留解释 —— 正是"少一项也不许静默"要拦的那类。
-           原因文案走 `utils/runStatus` 全站唯一口径：同一条 `empty_universe`
-           在快速回测显示"股票池为空"、在这里显示原始 Code，等于又开第二套口径。 -->
-      <n-alert
-        v-if="report.invalid.length > 0"
-        type="warning"
-        title="已排除的无效运行 —— 它们跑完了，但结果不可用作成功观测"
-        :show-icon="true"
-        data-testid="compare-invalid"
-        style="margin-bottom: 16px"
-      >
-        <ul class="excluded-list" data-testid="compare-invalid-list">
-          <li v-for="iv in report.invalid" :key="iv.id" data-testid="compare-invalid-item">
-            <n-tag type="warning" size="small" :bordered="false">{{ iv.strategy || '—' }}</n-tag>
-            <n-text depth="3" class="excluded-id">{{ iv.id }}</n-text>
-            <n-text class="excluded-reasons">
-              {{ invalidReasonsText(iv.invalid_reasons) }}
-            </n-text>
-          </li>
-        </ul>
-      </n-alert>
-
       <n-grid :cols="4" :x-gap="12" responsive="screen" item-responsive>
         <n-gi span="4 m:2 l:1">
           <n-card size="small" class="metric-card">
@@ -119,6 +93,10 @@
       </n-grid>
 
       <n-card title="绩效对比表" :bordered="false" class="table-card">
+        <p class="table-hint" data-testid="compare-delta-hint">
+          逐行相对<strong>第一列（基准）</strong>给出带符号差值：百分比类指标以 pp（百分点）计，
+          比率与计数为算术差。<code>invalid</code> 运行不进入本表，也不参与差值计算。
+        </p>
         <n-table :bordered="false" :single-line="false" size="small">
           <thead>
             <tr>
@@ -163,7 +141,17 @@
                   'negative': row.negative?.(entry),
                 }"
               >
-                {{ row.format(entry) }}
+                <div class="cell-value">{{ row.format(entry) }}</div>
+                <div
+                  v-if="baselineEntry"
+                  class="cell-delta"
+                  :class="entry.id === baselineEntry.id ? 'cell-baseline' : 'cell-vs'"
+                  :data-testid="`delta-${row.key}-${entry.id}`"
+                >
+                  <template v-if="entry.id === baselineEntry.id">基准</template>
+                  <template v-else-if="row.delta">{{ row.delta(entry, baselineEntry) }}</template>
+                  <template v-else>—</template>
+                </div>
               </td>
             </tr>
           </tbody>
@@ -178,6 +166,30 @@
           <canvas ref="chartCanvas" />
         </div>
       </n-card>
+
+      <!-- A-07 断言 4：被排除项与其原因必须显式呈现（差值计算不含它们）。
+           这条与上面 missng 那条**不能合并** —— "没加载出来"和"跑完了但被判无效"
+           是两回事，混成一框等于把"这项不可信"降级成"这项缺席"。 -->
+      <n-alert
+        v-if="report.invalid.length > 0"
+        type="warning"
+        title="已排除的无效运行 —— 它们跑完了，但结果不可用作成功观测"
+        :show-icon="true"
+        data-testid="compare-invalid"
+      >
+        <p class="excluded-note">
+          以下条目不进入上面的差异表，也不参与任何差值计算：
+        </p>
+        <ul class="excluded-list" data-testid="compare-invalid-list">
+          <li v-for="iv in report.invalid" :key="iv.id" data-testid="compare-invalid-item">
+            <n-tag type="warning" size="small" :bordered="false">{{ iv.strategy || '—' }}</n-tag>
+            <n-text depth="3" class="excluded-id">{{ iv.id }}</n-text>
+            <n-text class="excluded-reasons">
+              {{ invalidReasonsText(iv.invalid_reasons) }}
+            </n-text>
+          </li>
+        </ul>
+      </n-alert>
     </template>
 
     <n-alert v-else-if="loadError" type="error" title="加载失败" closable @close="loadError = ''">
@@ -198,6 +210,7 @@ import { loadCompareIds, clearCompareIds } from '@/constants/backtest'
 import { fmtPercent, fmtNumber } from '@/utils/format'
 import { invalidReasonsText } from '@/utils/runStatus'
 import { chartPalette } from '@/styles/palette'
+import { useRefreshKey } from '@/composables/useRefreshKey'
 import EvidenceProbe from '@/components/evidence/EvidenceProbe.vue'
 
 Chart.register(...registerables)
@@ -223,6 +236,22 @@ interface MetricRow {
   bestKey: keyof CompareReport['best']
   positive?: (e: CompareEntry) => boolean
   negative?: (e: CompareEntry) => boolean
+  /** 相对基准（同表第一个策略）的带符号差值；不可比的文本行（股票池）没有这一项 */
+  delta?: (e: CompareEntry, base: CompareEntry) => string
+}
+
+/** 带符号定点：`+0.30` / `-0.12`；0 也带符号，便于整列对齐读 */
+function signed(n: number, digits: number, unit = ''): string {
+  return `${n >= 0 ? '+' : ''}${n.toFixed(digits)}${unit}`
+}
+
+/** 百分比类指标的差值用百分点（pp），避免被读成"相对变化 15%" */
+function deltaPct(e: CompareEntry, base: CompareEntry, key: 'total_return' | 'annual_return' | 'max_drawdown' | 'win_rate'): string {
+  return signed((e[key] - base[key]) * 100, 2, 'pp')
+}
+
+function deltaNum(e: CompareEntry, base: CompareEntry, key: 'sharpe_ratio' | 'sortino_ratio' | 'calmar_ratio' | 'avg_holding_days' | 'total_trades' | 'win_trades' | 'lose_trades', digits: number): string {
+  return signed(e[key] - base[key], digits)
 }
 /**
  * 对比页的每一行都是**两次以上回测结果的并排读数**，而回测结果本身不带证据坐标
@@ -236,19 +265,22 @@ const compareEvidenceReason =
   '股票池 / 区间 / 费率是否可比，以及它们各自是不是有效运行。'
 
 const metricRows: MetricRow[] = [
-  { key: 'total_return', label: '总收益', bestKey: 'total_return_id', format: e => fmtPercent(e.total_return), positive: e => e.total_return > 0, negative: e => e.total_return < 0 },
-  { key: 'annual_return', label: '年化收益', bestKey: 'annual_return_id', format: e => fmtPercent(e.annual_return), positive: e => e.annual_return > 0 },
-  { key: 'sharpe_ratio', label: 'Sharpe', bestKey: 'sharpe_ratio_id', format: e => fmtNumber(e.sharpe_ratio, 2) },
-  { key: 'sortino_ratio', label: 'Sortino', bestKey: 'sortino_ratio_id', format: e => fmtNumber(e.sortino_ratio, 2) },
-  { key: 'max_drawdown', label: '最大回撤', bestKey: 'max_drawdown_id', format: e => fmtPercent(e.max_drawdown), negative: e => e.max_drawdown < 0 },
-  { key: 'calmar_ratio', label: 'Calmar', bestKey: 'calmar_ratio_id', format: e => fmtNumber(e.calmar_ratio, 2) },
-  { key: 'win_rate', label: '胜率', bestKey: 'win_rate_id', format: e => fmtPercent(e.win_rate) },
-  { key: 'total_trades', label: '总交易数', bestKey: 'total_return_id', format: e => String(e.total_trades) },
-  { key: 'win_trades', label: '盈利交易', bestKey: 'total_return_id', format: e => String(e.win_trades) },
-  { key: 'lose_trades', label: '亏损交易', bestKey: 'total_return_id', format: e => String(e.lose_trades) },
-  { key: 'avg_holding_days', label: '平均持仓天数', bestKey: 'total_return_id', format: e => fmtNumber(e.avg_holding_days, 1) },
+  { key: 'total_return', label: '总收益', bestKey: 'total_return_id', format: e => fmtPercent(e.total_return), positive: e => e.total_return > 0, negative: e => e.total_return < 0, delta: (e, b) => deltaPct(e, b, 'total_return') },
+  { key: 'annual_return', label: '年化收益', bestKey: 'annual_return_id', format: e => fmtPercent(e.annual_return), positive: e => e.annual_return > 0, delta: (e, b) => deltaPct(e, b, 'annual_return') },
+  { key: 'sharpe_ratio', label: 'Sharpe', bestKey: 'sharpe_ratio_id', format: e => fmtNumber(e.sharpe_ratio, 2), delta: (e, b) => deltaNum(e, b, 'sharpe_ratio', 2) },
+  { key: 'sortino_ratio', label: 'Sortino', bestKey: 'sortino_ratio_id', format: e => fmtNumber(e.sortino_ratio, 2), delta: (e, b) => deltaNum(e, b, 'sortino_ratio', 2) },
+  { key: 'max_drawdown', label: '最大回撤', bestKey: 'max_drawdown_id', format: e => fmtPercent(e.max_drawdown), negative: e => e.max_drawdown < 0, delta: (e, b) => deltaPct(e, b, 'max_drawdown') },
+  { key: 'calmar_ratio', label: 'Calmar', bestKey: 'calmar_ratio_id', format: e => fmtNumber(e.calmar_ratio, 2), delta: (e, b) => deltaNum(e, b, 'calmar_ratio', 2) },
+  { key: 'win_rate', label: '胜率', bestKey: 'win_rate_id', format: e => fmtPercent(e.win_rate), delta: (e, b) => deltaPct(e, b, 'win_rate') },
+  { key: 'total_trades', label: '总交易数', bestKey: 'total_return_id', format: e => String(e.total_trades), delta: (e, b) => deltaNum(e, b, 'total_trades', 0) },
+  { key: 'win_trades', label: '盈利交易', bestKey: 'total_return_id', format: e => String(e.win_trades), delta: (e, b) => deltaNum(e, b, 'win_trades', 0) },
+  { key: 'lose_trades', label: '亏损交易', bestKey: 'total_return_id', format: e => String(e.lose_trades), delta: (e, b) => deltaNum(e, b, 'lose_trades', 0) },
+  { key: 'avg_holding_days', label: '平均持仓天数', bestKey: 'total_return_id', format: e => fmtNumber(e.avg_holding_days, 1), delta: (e, b) => deltaNum(e, b, 'avg_holding_days', 1) },
   { key: 'universe', label: '股票池', bestKey: 'total_return_id', format: e => e.universe || '—' },
 ]
+
+/** 基准 = 对比表的第一列；差值全部相对它计算（页面顶部写明） */
+const baselineEntry = computed<CompareEntry | null>(() => report.value?.entries[0] ?? null)
 
 const hasEquityData = computed(() => {
   return !!(report.value?.entries.some(e => e.has_equity_data))
@@ -318,6 +350,11 @@ onMounted(() => {
     ids.value = qIds.slice(0, 8)
   }
   reload()
+})
+
+// `R` 只重拉对比报告（GET）；不改选集、不写 localStorage。
+useRefreshKey(() => {
+  if (ids.value.length >= 2) void fetchCompare()
 })
 
 watch(() => route.query.ids, () => {
@@ -410,6 +447,11 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.excluded-note {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--q-text2);
+}
 .excluded-list {
   margin: 6px 0 0;
   padding-left: 18px;
@@ -449,7 +491,12 @@ onBeforeUnmount(() => {
 .metric-value { font-size: 22px; font-weight: 600; margin-top: 4px; }
 .metric-sub { font-size: 14px; color: var(--q-text3); font-weight: 400; }
 .table-card { margin-top: 8px; }
+.table-hint { margin: 0 0 10px; font-size: 12px; line-height: 1.6; color: var(--q-text2); }
 .row-label { color: var(--q-text2); font-size: 12px; }
+.cell-value { font-variant-numeric: tabular-nums; }
+.cell-delta { margin-top: 2px; font-size: 11px; font-variant-numeric: tabular-nums; }
+.cell-baseline { color: var(--q-text3); }
+.cell-vs { color: var(--q-text2); }
 .strategy-header { display: flex; flex-direction: column; gap: 4px; }
 .chart-card { margin-top: 8px; }
 .chart-wrap { position: relative; height: 320px; }

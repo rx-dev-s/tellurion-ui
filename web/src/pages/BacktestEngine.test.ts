@@ -11,6 +11,8 @@
 // 按 id 猜会把无效观测渲染成「成功」、把合法结果误判为失败。
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { mount, flushPromises } from '@vue/test-utils'
 import { defineComponent } from 'vue'
 import { NMessageProvider } from 'naive-ui'
@@ -299,5 +301,30 @@ describe('BacktestEngine.vue — status 三值判据', () => {
     const alert = wrapper.find('[data-testid="result-failed"]')
     expect(alert.exists()).toBe(true)
     expect(alert.text()).toContain('provider down')
+  })
+})
+
+describe('BacktestEngine.vue — 导出与能力边界', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    holder.routeQuery = {}
+    holder.getStrategies.mockResolvedValue({ strategies: [] })
+    holder.getOHLCV.mockResolvedValue({})
+  })
+
+  it('导出入口只有 html（后端对其他格式回 400，页面不画）', async () => {
+    holder.routeQuery = { id: 'bt-export' }
+    holder.getReport.mockResolvedValue(makeResult({ id: 'bt-export' }))
+    const wrapper = await render()
+
+    const exportButtons = wrapper.findAll('button').filter((b) => b.text().includes('导出'))
+    expect(exportButtons).toHaveLength(1)
+    expect(exportButtons[0].text()).toContain('HTML')
+    expect(wrapper.text()).not.toMatch(/导出\s*(CSV|JSON)/i)
+  })
+
+  it('能力词守卫：页面不出现实盘 / 分钟线 / L2 / 逐笔（产品边界）', () => {
+    const src = readFileSync(resolve(__dirname, 'BacktestEngine.vue'), 'utf8')
+    expect(src).not.toMatch(/实盘|分钟线|\bL2\b|逐笔/)
   })
 })

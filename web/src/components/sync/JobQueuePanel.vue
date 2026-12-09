@@ -125,7 +125,7 @@
       </tbody>
     </table>
 
-    <NDrawer :show="drawerOpen" :width="420" data-testid="queue-detail-drawer" @update:show="drawerOpen = $event">
+    <NDrawer :show="drawerOpen" :width="420" data-testid="queue-detail-drawer" @update:show="onDrawerShow">
       <NDrawerContent :title="`作业 ${selectedId}`" closable>
         <template v-if="selectedJob">
           <NDescriptions :column="1" label-placement="left" bordered size="small">
@@ -208,6 +208,16 @@ import type { SyncJob, SyncJobStatus } from '@/types/sync'
 
 const QUEUE_POLL_MS = 8000
 
+/**
+ * `initialJobId` 来自页面层的 `?job=` 深链（UI-REDESIGN-DATA）。
+ * 面板自己不碰 router：组件测试与复用都不该被迫装路由。
+ */
+const props = defineProps<{ initialJobId?: string }>()
+const emit = defineEmits<{
+  (e: 'open', id: string): void
+  (e: 'close'): void
+}>()
+
 const store = useSyncStore()
 
 const statusFilter = ref<SyncJobStatus | null>(null)
@@ -280,11 +290,18 @@ function onStatusFilter() {
 async function openDetail(jobId: string) {
   selectedId.value = jobId
   drawerOpen.value = true
+  emit('open', jobId)
   try {
     await store.refreshJob(jobId)
   } catch {
     // store.error 已被写入，告警条会显示；抽屉保留上一次读到的内容
   }
+}
+
+/** 抽屉关闭时通知页面清掉 `?job=`，避免分享出去的 URL 还指着已关掉的详情 */
+function onDrawerShow(show: boolean) {
+  drawerOpen.value = show
+  if (!show) emit('close')
 }
 
 async function act(kind: 'cancel' | 'retry', jobId: string) {
@@ -308,8 +325,11 @@ function tick() {
   reload()
 }
 
-onMounted(() => {
-  reload()
+onMounted(async () => {
+  await reload()
+  // 深链：列表读完、store 里有了这一条（或没有）之后再开详情；
+  // refreshJob 会把不在前 50 条里的作业 upsert 进来，所以这里不依赖列表命中。
+  if (props.initialJobId) void openDetail(props.initialJobId)
   timer = window.setInterval(tick, QUEUE_POLL_MS)
 })
 

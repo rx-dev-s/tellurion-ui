@@ -50,6 +50,13 @@ describe('BacktestHistory.vue — status 三值标识', () => {
     expect(wrapper.find('[data-testid="history-status-tag"]').exists()).toBe(false)
   })
 
+  it('缺收益读数 ⇒ 显示「未读取」，不补 0 成绿色的 +0.00%', () => {
+    const wrapper = render([makeEntry({ status: 'invalid', total_return: null })])
+    expect(wrapper.find('[data-testid="history-return-missing"]').text()).toBe('未读取')
+    expect(wrapper.find('[data-testid="history-return-tag"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('+0.00%')
+  })
+
   it('混合集 ⇒ 仅 invalid/failed 条目带标识', () => {
     const wrapper = render([
       makeEntry({ id: 'ok', status: 'completed' }),

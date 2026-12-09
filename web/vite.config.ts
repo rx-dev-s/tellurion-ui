@@ -20,6 +20,17 @@ export default defineConfig(({ mode }) => ({
         target: 'http://localhost:8085',
         changeOrigin: true,
       },
+      // 探针的规范名是 `/healthz`（core X-PROBE-CANONICAL-HEALTHZ），它**不在**
+      // `/api` 前缀下。不补这条反代，dev 下请求会落到 SPA 的 history 回退上，
+      // 拿回一页 HTML 而不是 JSON。`/readyz` 同理（就绪探针）。
+      '/healthz': {
+        target: 'http://localhost:8085',
+        changeOrigin: true,
+      },
+      '/readyz': {
+        target: 'http://localhost:8085',
+        changeOrigin: true,
+      },
     },
   },
 }))

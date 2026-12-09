@@ -19,11 +19,17 @@ verified-by: UI-RUNBOOK-GAP（2026-11-12）：四类现象逐条对本机真栈�
 > 而 UI 此刻明明在正常发静态页。本仓自己的探针是镜像里的 `HEALTHCHECK`（见 `Dockerfile`），
 > 探的是 `/` 是否返回 200，与后端无关。
 
+> **2026-12-10 补（UI-REDESIGN-API-LAYER）**：SPA 里的健康读数改打 core 的规范名 `/healthz`
+> （`/api/health` 是带 `Deprecation` / `Warning` 头的 deprecated 别名，core 侧删别名另立单）。
+> `/healthz`、`/readyz` **不在** `/api` 前缀下，所以 dev（`web/vite.config.ts`）与
+> nginx（`deploy/nginx-spa.conf`）各补了一条同名反代。漏了这条的症状是「状态码 200、
+> body 是 index.html」—— 比 404 更难查。这条**不改变**上面的裁决：本仓健康仍看 `/`。
+
 ### 两种运行形态，反代在不同地方
 
 | 形态 | 入口 | 谁在反代 `/api` | 静态产物从哪来 |
 |---|---|---|---|
-| 本地开发（e2e 默认走这个） | `http://localhost:5173` | Vite dev server（`web/vite.config.ts:18-23` → `localhost:8085`） | Vite 内存里，带 HMR |
+| 本地开发（e2e 默认走这个） | `http://localhost:5173` | Vite dev server（`web/vite.config.ts:18-34` → `localhost:8085`，含 `/healthz`、`/readyz`） | Vite 内存里，带 HMR |
 | 容器 / 部署 | `http://127.0.0.1:8080` | nginx（`deploy/nginx-spa.conf` → `analysis-service:8085`） | 镜像内 `/usr/share/nginx/html`（构建期产出） |
 
 两种形态的失败长得不一样：**5173 上没有「静态资源 404」这回事**（产物在内存里，改完即生效），

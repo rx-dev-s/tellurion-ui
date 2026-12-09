@@ -285,7 +285,14 @@ class ApiClient {
       } catch {
         // body 不是 JSON：没有原话可用 —— 落模板，而不是把 statusText 当原话
       }
-      const message = resolveErrorMessage(res.status, serverText, res.statusText)
+      // `503 auth_unavailable` 是鉴权三态里的第二态（没配 secret、写面被拒绝），
+      // 它**不是**「无权限」，也不是「服务坏了」。5xx 一支按信息泄露口径恒用模板，
+      // 但这一条 code 必须被翻译成人话，否则页面只能显示「服务暂时不可用」，
+      // 用户会去重试一个永远不会成功的写操作（UI-REDESIGN-OPS 断言 5）。
+      const message =
+        res.status === 503 && errBody?.code === 'auth_unavailable'
+          ? '写面未开放：当前部署未配置鉴权，写端点暂不可用（不是无权限，也不是失败）'
+          : resolveErrorMessage(res.status, serverText, res.statusText)
       throw new ApiError(res.status, message, errBody)
       }
 

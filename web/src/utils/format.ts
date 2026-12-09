@@ -46,6 +46,31 @@ function isMissingReading(v: number | string | null | undefined): boolean {
   return Number.isNaN(Number(v))
 }
 
+/** 读数三态。`0` 归入 `value` —— 它是读数，不是缺失（UI-01 / DATA-07 的口径）。 */
+export type ReadingState = 'value' | 'missing' | 'undetermined'
+
+export interface ReadingStateOptions {
+  /**
+   * 调用方已经知道这次读数**不可判定**（`503` / `unknown` / `not_evaluated`）。
+   *
+   * 为什么必须由调用方传：不可判定是**响应级**的事实（这道门没判过、这个服务
+   * 503 了），值本身长什么样都看不出来；而 `null` 只说明「这一格没数」。
+   * 两者渲染不同（「不可判定」vs「未读取」），合并成一档会把「没判」说成「没数」。
+   */
+  undetermined?: boolean
+}
+
+/**
+ * 「这一格该怎么显示」的唯一判据（UI-REDESIGN-READING-SEMANTICS）。
+ *
+ * 组件层不许自己 `!v` 判断 —— `!0` 为真，那正是把 0 读成「没读到」的老坑。
+ */
+export function readingState(v: unknown, options: ReadingStateOptions = {}): ReadingState {
+  if (options.undetermined) return 'undetermined'
+  if (isMissingReading(v as number | string | null | undefined)) return 'missing'
+  return 'value'
+}
+
 export function fmtVolume(v: number | string | null | undefined): string {
   if (isMissingReading(v)) return '-'
   const num = Number(v)

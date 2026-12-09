@@ -41,6 +41,13 @@ function toHistoryItem(result: BacktestResult): HistoryItem {
   }
 }
 
+/**
+ * DB 作业 → 历史条目。
+ *
+ * `?? null` 不是随手写的：作业结果里没有这条读数（`invalid` / 旧数据）时，
+ * 填 0 会把「没读到」陈列成一次真实的「+0.00%」——历史列表随后按正负染色，
+ * 变成绿色的成功外观。缺就是缺，交给渲染层写「未读取」。
+ */
 function jobToHistoryItem(job: BacktestJob): HistoryItem {
   const r = job.result
   return {
@@ -50,9 +57,9 @@ function jobToHistoryItem(job: BacktestJob): HistoryItem {
     stock_pool: job.universe ? job.universe.split(',') : [],
     start_date: job.start_date,
     end_date: job.end_date,
-    total_return: r?.total_return ?? 0,
-    sharpe_ratio: r?.sharpe_ratio ?? 0,
-    max_drawdown: r?.max_drawdown ?? 0,
+    total_return: r?.total_return ?? null,
+    sharpe_ratio: r?.sharpe_ratio ?? null,
+    max_drawdown: r?.max_drawdown ?? null,
     created_at: job.created_at,
   }
 }

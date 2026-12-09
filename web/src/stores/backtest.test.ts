@@ -1,7 +1,15 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { useBacktestStore } from '@/stores/backtest'
-import type { BacktestResult } from '@/types/api'
+import type { BacktestResult, BacktestJob } from '@/types/api'
+
+// 只替换「列 DB 作业」这一条：其他 api 函数保持原样（store 的其它测试不依赖网络）
+vi.mock('@/api/backtest', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/api/backtest')>()
+  return { ...actual, listBacktestJobs: vi.fn() }
+})
+
+import { listBacktestJobs } from '@/api/backtest'
 
 function makeResult(overrides: Partial<BacktestResult> = {}): BacktestResult {
   return {
@@ -156,5 +164,34 @@ describe('useBacktestStore', () => {
     expect(store.history.find(h => h.id === 'ok')!.status).toBe('completed')
     expect(store.history.find(h => h.id === 'bad')!.status).toBe('invalid')
     expect(store.history.find(h => h.id === 'dead')!.status).toBe('failed')
+  })
+
+  // UI-REDESIGN-BACKTEST：DB 作业的 result 里没有指标键（invalid / 旧数据）时，
+  // 补 0 会在历史列表里长出一枚绿色的「+0.00%」——与"查过且收益为零"无法区分。
+  it('DB 作业缺收益键 ⇒ 历史里保持 null，不补 0', async () => {
+    vi.mocked(listBacktestJobs).mockResolvedValue({
+      total: 1,
+      jobs: [
+        {
+          id: 'job-missing-metrics',
+          status: 'completed',
+          strategy_id: 'momentum',
+          universe: '600000.SH',
+          start_date: '2024-01-01',
+          end_date: '2024-06-30',
+          created_at: '2024-07-01T00:00:00Z',
+          // 跑完了但无效：后端回来的 result 没有 total_return / sharpe_ratio
+          result: { status: 'invalid' },
+        } as unknown as BacktestJob,
+      ],
+    })
+
+    const store = useBacktestStore()
+    await store.loadHistoryFromDB()
+
+    const item = store.history.find(h => h.id === 'job-missing-metrics')!
+    expect(item.total_return).toBeNull()
+    expect(item.sharpe_ratio).toBeNull()
+    expect(item.max_drawdown).toBeNull()
   })
 })

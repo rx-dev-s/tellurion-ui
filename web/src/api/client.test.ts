@@ -199,6 +199,20 @@ describe('api — 4xx 原话透传的五条护栏 (API-01)', () => {
     expect(err.body?.error).toContain('pq:')
   })
 
+  it('护栏 1b｜503 auth_unavailable 翻成「写面未开放」，不是无权限也不是模板', async () => {
+    // UI-REDESIGN-OPS 断言 5：鉴权三态的第二态（无 secret、写面拒绝）必须
+    // 与「无权限」和「服务坏了」区分开，否则用户会一直重试一个注定失败的写操作。
+    vi.mocked(fetch).mockResolvedValueOnce(
+      makeErrorResponse(503, { error: 'auth not configured', code: 'auth_unavailable' })
+    )
+    const err = await apiErrorFrom(() => api.post('/api/execution/orders', {}))
+    expect(err.status).toBe(503)
+    expect(err.message).toContain('写面未开放')
+    expect(err.message).not.toContain('无权限访问该资源')
+    // code 保留在 body 里：页面要按 code 分读时拿得到
+    expect(err.body?.code).toBe('auth_unavailable')
+  })
+
   it('护栏 2｜原话全空白时回退模板，不显示空字符串', async () => {
     vi.mocked(fetch).mockResolvedValueOnce(makeErrorResponse(422, { error: '   ', message: '\n\t ' }))
     const err = await apiErrorFrom(() => api.get('/p'))

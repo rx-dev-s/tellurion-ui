@@ -172,10 +172,17 @@ export interface StockCount {
   latest_date: string | null
 }
 
+/**
+ * `GET /healthz` 的响应（core `cmd/analysis/main.go` 的 healthHandler 实测：
+ * `{"status":"healthy","service":"analysis-service","timestamp":"..."}`）。
+ *
+ * 旧类型声明的 `version` / `uptime_seconds` 后端**从来没发过**，读它们只会拿到
+ * undefined —— 一个声明得比事实更丰富的类型，比缺字段更容易骗过调用方。
+ */
 export interface HealthStatus {
   status: string
-  version: string
-  uptime_seconds: number
+  service: string
+  timestamp: string
 }
 
 /**
@@ -244,9 +251,14 @@ export interface HistoryEntry {
   stock_pool?: string[]
   start_date?: string
   end_date?: string
-  total_return: number
-  sharpe_ratio?: number
-  max_drawdown?: number
+  /**
+   * 收益读数。`null` / 缺键 = 读面没给这条读数（UI-REDESIGN-BACKTEST）：
+   * 必须原样保留，渲染成「未读取」；填 0 会变成一次绿色的「+0.00%」，
+   * 与「查过且收益为零」无法区分。
+   */
+  total_return: number | null
+  sharpe_ratio?: number | null
+  max_drawdown?: number | null
   created_at?: string
   trades?: TradeDisplay[]
 }

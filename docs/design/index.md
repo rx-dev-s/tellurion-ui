@@ -22,7 +22,12 @@
 5. [用户流程与场景规划](user-flows.md) — UI 重构的 user flows / scenarios / API 映射 / 后端缺口（2026-10-13）
    - [Stitch 设计稿逐屏标注](stitch_quantlab_ux_redesign/ANNOTATIONS.md) — 12 屏逐控件 → API 端点处置清单（留/改/删/待后端/装饰 + 横切 6 项 + 缺屏 5 项 + 施工优先级），依 [ODR-066](../../../tellurion-docs/docs/archive/odr/odr-066-stitch-design-review-and-boundary-ruling.md)（2026-10-13）
    - [重构任务台账 TASKS](stitch_quantlab_ux_redesign/TASKS.md) — **UI 重构唯一任务台账**：A-01~A-11 可做 / B-01~B-06 延后（ai-service 未就绪）/ G1~G9 后端缺口，每任务 6 条可判定断言 + 取证方式（2026-10-13）
-6. [页面设计文档](pages/)
+6. [UI 外部依赖盘点](ui-dependency-inventory.md) — 重做 UI 前的依赖清单：端点级 API、可达性、user flow 映射、缺口分诊（2026-12-09）
+7. [UI 重做设计（v3）](redesign/README.md) — 范围 / 真相源优先级 / 不可变边界 / 台账状态（2026-12-10）
+   - [信息架构与路由](redesign/01-ia.md) · [用户流程与状态机](redesign/02-flows.md) · [横切模式](redesign/03-patterns.md)
+   - 页面设计：[控制台](redesign/pages/overview.md) · [研究主线](redesign/pages/research.md) · [回测 / 对比 / 走向](redesign/pages/backtest.md) · [策略库与因子](redesign/pages/strategy.md) · [数据与选股](redesign/pages/data.md) · [纸交易 / 告警 / 合规 / 管理](redesign/pages/ops.md)
+   - [任务台账（草案）](redesign/TASKS.md) — 六字段 P0–P3 + 挂起项；**尚未登记进主台账**，上一轮 [stitch TASKS](stitch_quantlab_ux_redesign/TASKS.md) 保持原样
+8. [页面设计文档](pages/) — ⚠️ 上一轮页面设计（每篇顶部已标「已被取代」；与 `redesign/pages/` 冲突时以后者为准）
    - [控制台 Dashboard](pages/dashboard.md)
    - [回测引擎 BacktestEngine](pages/backtest-engine.md)
    - [选股器 Screener](pages/screener.md)
@@ -31,7 +36,7 @@
 
 **后端架构设计（子目录）**
 
-7. 模块化内核目标架构（`tellurion:docs/design/kernel/target-architecture-modular-kernel.md`） — 回测/实盘同构 + 双模式策略接口 + 四层表达力（2026-10-08，Draft 已拍板 D1–D5）
+9. 模块化内核目标架构（`tellurion:docs/design/kernel/target-architecture-modular-kernel.md`） — 回测/实盘同构 + 双模式策略接口 + 四层表达力（2026-10-08，Draft 已拍板 D1–D5）
 
 ---
 

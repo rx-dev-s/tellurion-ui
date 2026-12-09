@@ -186,8 +186,17 @@ test.describe('Backtest Engine — Interaction Tests', () => {
     for (const id of ['prov-dataset-hash', 'prov-run-spec-hash']) {
       await expect(panel.getByTestId(id)).toHaveAttribute('title', /^[0-9a-f]{32,64}$/)
     }
-    // 本栈 RISK_SERVICE_RESOLVE_ENABLED=false ⇒ 风控 hash 空串，按契约写「未配置」
-    await expect(panel.getByTestId('prov-risk-rules-hash')).toContainText('未配置')
+    // 风控 hash 取决于**装配姿势**：`RISK_SERVICE_RESOLVE_ENABLED=false` 时 core 送
+    // 空串（界面按契约写「未配置」），打开且 risk 在线时送内容寻址的真实 hash。
+    // 两种都合法，非法的是「前端自己编一个」或「空白/0」—— 所以这里按契约判：
+    // 要么写明「未配置」，要么是读面给的 32~64 位 hex。
+    const riskHash = panel.getByTestId('prov-risk-rules-hash')
+    const riskText = (await riskHash.textContent()) ?? ''
+    if (riskText.includes('未配置')) {
+      await expect(riskHash).toContainText('未配置')
+    } else {
+      await expect(riskHash).toHaveAttribute('title', /^[0-9a-f]{32,64}$/)
+    }
     await expect(panel.getByTestId('prov-seed')).toBeVisible()
     // core 尚未送 data_version（ODR-075 D2 未接线）⇒ 显式「未登记」，不是 0 / 空白
     await expect(panel.getByTestId('prov-data-version')).toHaveText('数据版本未登记')

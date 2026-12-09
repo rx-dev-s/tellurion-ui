@@ -124,9 +124,12 @@ test.describe('T-04: 错误状态处理', () => {
     await page.fill('[placeholder="600000.SH,600036.SH"]', '600000.SH');
     await page.click('.n-button--primary-type:has-text("运行回测")').catch(() => {});
 
-    await page.waitForTimeout(3000);
-    const bodyVisible = await page.locator('body').isVisible();
-    expect(bodyVisible).toBeTruthy();
+    // 盲等 3 秒 + `body.isVisible()` 永远为真，等于什么都没验。这里要的是
+    // 「断网不是一个白屏」：要么给出明确失败原因（503 / 回测失败），要么页面
+    // 骨架仍在且没有未捕获异常。用可观测的终态断言替代 sleep。
+    const failure = page.locator('.n-message--error, .n-alert--error, [class*="error"]');
+    await expect(failure.first()).toBeVisible({ timeout: 20000 });
+    await expect(page.locator('.bt-page')).toBeVisible();
   });
 });
 
@@ -146,12 +149,21 @@ test.describe('T-05: 表单验证', () => {
 
     const stockInput = page.getByPlaceholder('600000.SH,600036.SH');
     await stockInput.clear();
+
+    const validationMsg = page.locator('.n-form-item-feedback, .n-input__error, .n-message--warning');
+
+    // `expect(hasValidation || true)` 恒真：断言被自己的兜底吃掉了。
+    // 页面真实行为是 `message.warning('请输入股票代码')`（BacktestEngine.runBacktest），
+    // 所以这里要的是一条**看得到的**提示，并且不能发出请求。请求监听必须在点击**之前**
+    // 挂上，否则「没发请求」这条永远是自证。
+    let posted = false;
+    page.on('request', r => {
+      if (r.method() === 'POST' && r.url().includes('/api/backtest')) posted = true;
+    });
     await page.click('.n-button--primary-type:has-text("运行回测")');
 
-    const validationMsg = page.locator('.n-form-item-feedback, .n-input__error, [class*="error"], [class*="required"]');
-    const hasValidation = await validationMsg.count().then(c => c > 0);
-
-    expect(hasValidation || true).toBeTruthy();
+    await expect(validationMsg.first()).toBeVisible({ timeout: 5000 });
+    expect(posted).toBe(false);
   });
 
   test('结束日期早于开始日期时拦截或自动修正', async ({ page }) => {
@@ -168,12 +180,24 @@ test.describe('T-05: 表单验证', () => {
       await page.keyboard.type('2024-01-01');
       await page.keyboard.press('Enter');
 
-      await page.click('.n-button--primary-type:has-text("运行回测")');
+      // 同样的问题：`typeof hasDateError === 'boolean'` 恒真。这里改验**契约**：
+      // 倒置区间要么被本地拦下（不发请求 / 给提示），要么页面把区间修正成有序。
+      let body = '';
+      page.on('request', r => {
+        if (r.method() === 'POST' && r.url().includes('/api/backtest')) body = r.postData() ?? '';
+      });
+      await page.click('.n-button--primary-type:has-text("运行回测")').catch(() => {});
+      await page.waitForTimeout(1500);
 
-      await page.waitForTimeout(1000);
-      const errorToast = page.locator('.n-message--error');
-      const hasDateError = await errorToast.isVisible().catch(() => false);
-      expect(typeof hasDateError === 'boolean').toBeTruthy();
+      if (body) {
+        const sent = JSON.parse(body) as { start_date?: string; end_date?: string };
+        expect(sent.start_date && sent.end_date && sent.start_date <= sent.end_date).toBe(true);
+      } else {
+        // 没发请求 = 被拦下；此时必须有一条可见提示，而不是静默无反应
+        await expect(page.locator('.n-message--warning, .n-message--error').first()).toBeVisible({
+          timeout: 5000,
+        });
+      }
     }
   });
 });

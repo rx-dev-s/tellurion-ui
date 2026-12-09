@@ -95,18 +95,27 @@ test.describe('A-06 证据质问内嵌', () => {
     await page.goto(`/backtest?id=${id}`);
 
     const probes = page.locator('[data-testid="ev-probe-trigger"]');
-    await expect(probes).toHaveCount(5);
+
+    // 每个指标卡都必须挂一个质问入口 —— 用「卡片数 == 卡内入口数」表达，
+    // 不用写死的 5：同页的监控面板 / 数据集快照面板也会各自带入口（取决于
+    // 这次运行的读面是否可用），把它们算进总数会让这条断言随栈状态漂移。
+    const metricBoxes = page.locator('.metric-box');
+    // 报告是异步回读的：先等指标卡出现，再数「卡内入口数」（一次性 count 不重试）
+    await expect(metricBoxes.first()).toBeVisible({ timeout: 20000 });
+    const boxCount = await metricBoxes.count();
+    expect(boxCount).toBeGreaterThanOrEqual(5);
+    await expect(page.locator('.metric-box [data-testid="ev-probe-trigger"]')).toHaveCount(boxCount);
+    await expect(probes.first()).toBeVisible();
 
     // 关键：文案是**渲染出来的**，不是 hover 才出现的 title
     for (const probe of await probes.all()) {
       await expect(probe).toContainText('无法回溯');
     }
 
-    // 为什么是 5 而不是"页面上所有数字"：同页还有个「详细指标」区块
-    // （DetailMetrics.vue），但 `GET /api/backtest/:id/report` 的响应里
-    // **没有 metrics 这个键**，前端也从不给它赋值 ⇒ 它的 v-if 恒假、整块永不渲染。
-    // 那是个死组件，已另记（见 TASKS.md A-06 节）。给死代码加质问入口是
-    // 为不存在的场景写代码，所以这里只覆盖真的会渲染出来的那 5 个。
+    // 未覆盖的那块：同页还有个「详细指标」区块（DetailMetrics.vue），但
+    // `GET /api/backtest/:id/report` 的响应里**没有 metrics 这个键**，前端也从不给
+    // 它赋值 ⇒ 它的 v-if 恒假、整块永不渲染（见 TASKS.md A-06 节）。给死代码加质问
+    // 入口是为不存在的场景写代码，所以只覆盖真的会渲染出来的那些。
     await expect(page.locator('.metrics-detail-grid')).toHaveCount(0);
   });
 

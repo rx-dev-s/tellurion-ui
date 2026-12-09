@@ -1,14 +1,24 @@
 import { test, expect } from '@playwright/test';
 import { apiRequest, API, waitForBackendReady } from '../helpers/api';
 
+/**
+ * core 的两条硬约束（与 `web/src/utils/paramLock.ts` 同源）：
+ *  1. `POST /api/backtest` 必须带 `locked_params`（三键齐），缺了 400 `params_unlocked`；
+ *  2. 锁定值与本次实际参数必须一致（`slippage_rate` 默认 0.001），不一致 400 `locked_params_drift`。
+ *
+ * 池子用三只票、区间拉到半年：单票单月的 momentum 实测 `zero_trades`，core 会把它标成
+ * `result_status=invalid` —— 那是「跑完了但结果不可用作成功观测」，与 `completed` 是两件事。
+ * 这些用例要验的是**持久化与可回读**，所以得跑出一条有效结果。
+ */
 const QUICK_BACKTEST = {
   strategy: 'momentum',
-  stock_pool: ['600000.SH'],
+  stock_pool: ['600000.SH', '600036.SH', '600519.SH'],
   start_date: '2024-01-02',
-  end_date: '2024-01-31',
+  end_date: '2024-06-28',
   initial_capital: 1000000,
   commission_rate: 0.0003,
-  slippage_rate: 0.0001,
+  slippage_rate: 0.001,
+  locked_params: { fill_timing: 'next_open', slippage_rate: 0.001, commission_rate: 0.0003 },
 };
 
 async function runQuickBacktest(ctx: any) {
@@ -35,7 +45,8 @@ test.describe('Backend API — Backtest Engine', () => {
       end_date: '2024-03-31',
       initial_capital: 1000000,
       commission_rate: 0.0003,
-      slippage_rate: 0.0001,
+      slippage_rate: 0.001,
+      locked_params: { fill_timing: 'next_open', slippage_rate: 0.001, commission_rate: 0.0003 },
     };
 
     const res = await API.runBacktest(ctx, payload);
@@ -72,7 +83,8 @@ test.describe('Backend API — Backtest Engine', () => {
       end_date: '2024-06-30',
       initial_capital: 500000,
       commission_rate: 0.0003,
-      slippage_rate: 0.0001,
+      slippage_rate: 0.001,
+      locked_params: { fill_timing: 'next_open', slippage_rate: 0.001, commission_rate: 0.0003 },
     });
 
     // Accept both success and data-unavailable responses
@@ -244,12 +256,13 @@ test.describe('Backend API — Backtest Result Comparison', () => {
 
     const payload = {
       strategy: 'momentum',
-      stock_pool: ['600000.SH'],
+      stock_pool: ['600000.SH', '600036.SH', '600519.SH'],
       start_date: '2024-01-02',
-      end_date: '2024-03-31',
+      end_date: '2024-06-28',
       initial_capital: 1000000,
       commission_rate: 0.0003,
       slippage_rate: 0.001,
+      locked_params: { fill_timing: 'next_open', slippage_rate: 0.001, commission_rate: 0.0003 },
     };
 
     const res1 = await API.runBacktest(ctx, payload);
@@ -275,12 +288,13 @@ test.describe('Backend API — Backtest Result Comparison', () => {
 
     const basePayload = (strategy: string) => ({
       strategy,
-      stock_pool: ['600000.SH'],
+      stock_pool: ['600000.SH', '600036.SH', '600519.SH'],
       start_date: '2024-01-02',
-      end_date: '2024-06-30',
+      end_date: '2024-06-28',
       initial_capital: 1000000,
       commission_rate: 0.0003,
       slippage_rate: 0.001,
+      locked_params: { fill_timing: 'next_open', slippage_rate: 0.001, commission_rate: 0.0003 },
     });
 
     const r1 = await API.runBacktest(ctx, basePayload('momentum'));
@@ -304,17 +318,18 @@ test.describe('Backend API — Backtest Result Comparison', () => {
 
     const shortRange = {
       strategy: 'momentum',
-      stock_pool: ['600000.SH'],
+      stock_pool: ['600000.SH', '600036.SH', '600519.SH'],
       start_date: '2024-01-02',
       end_date: '2024-02-29',
       initial_capital: 1000000,
       commission_rate: 0.0003,
       slippage_rate: 0.001,
+      locked_params: { fill_timing: 'next_open', slippage_rate: 0.001, commission_rate: 0.0003 },
     };
 
     const longRange = {
       ...shortRange,
-      end_date: '2024-06-30',
+      end_date: '2024-06-28',
     };
 
     const rShort = await API.runBacktest(ctx, shortRange);
@@ -330,35 +345,25 @@ test.describe('Backend API — Backtest Result Comparison', () => {
     await ctx.dispose();
   });
 
-  test('higher commission rate reduces net return', async () => {
+  // 费率是**部署口径**，不是逐请求旋钮：core 用 `engine.EffectiveCostCaliber()` 与
+  // `locked_params` 比对（`cmd/analysis/backtest_locked_params.go`），请求体里的
+  // `commission_rate` 覆盖不了引擎实际生效值。旧的「提高佣金 → 收益下降」在这里
+  // 已经不成立（两次都会先被闸门拒掉），继续按老写法断言只会测到一个 400。
+  // 这里钉住的是当前契约真有的行为：改费率必须改部署口径，声明一个不一致的锁定值
+  // 会被 400 点名，而不是静默按请求值算出一条看着正常的曲线。
+  test('commission rate is a deployment caliber: per-request override is refused with locked_params_drift', async () => {
     const ctx = await apiRequest();
 
-    const lowCommission = {
-      strategy: 'momentum',
-      stock_pool: ['600000.SH'],
-      start_date: '2024-01-02',
-      end_date: '2024-06-30',
-      initial_capital: 1000000,
-      commission_rate: 0.0001,
-      slippage_rate: 0.0001,
-    };
-
-    const highCommission = {
-      ...lowCommission,
+    const res = await API.runBacktest(ctx, {
+      ...QUICK_BACKTEST,
       commission_rate: 0.005,
-    };
+      locked_params: { fill_timing: 'next_open', slippage_rate: 0.001, commission_rate: 0.005 },
+    });
 
-    const rLow = await API.runBacktest(ctx, lowCommission);
-    expect(rLow.status()).toBe(200);
-    const bLow = await rLow.json();
-
-    const rHigh = await API.runBacktest(ctx, highCommission);
-    expect(rHigh.status()).toBe(200);
-    const bHigh = await rHigh.json();
-
-    if ((bLow.total_trades || 0) > 5) {
-      expect(bLow.total_return).toBeGreaterThanOrEqual(bHigh.total_return);
-    }
+    expect(res.status()).toBe(400);
+    const body = await res.json();
+    expect(body.code).toBe('locked_params_drift');
+    expect(String(body.error)).toContain('commission_rate');
 
     await ctx.dispose();
   });
@@ -368,12 +373,13 @@ test.describe('Backend API — Backtest Result Comparison', () => {
 
     const smallCapital = {
       strategy: 'momentum',
-      stock_pool: ['600000.SH'],
+      stock_pool: ['600000.SH', '600036.SH', '600519.SH'],
       start_date: '2024-01-02',
-      end_date: '2024-06-30',
+      end_date: '2024-06-28',
       initial_capital: 500000,
       commission_rate: 0.0003,
       slippage_rate: 0.001,
+      locked_params: { fill_timing: 'next_open', slippage_rate: 0.001, commission_rate: 0.0003 },
     };
 
     const largeCapital = {

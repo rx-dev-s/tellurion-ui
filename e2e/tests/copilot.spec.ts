@@ -13,7 +13,10 @@ test.describe('Copilot Page (Vue SPA)', () => {
     await page.waitForLoadState('domcontentloaded');
 
     await expect(page.locator('.copilot-page')).toBeVisible();
-    await expect(page.locator('.n-card').first()).toContainText('策略 Copilot');
+    // B-04 起 `/copilot` 是 strategy-lab 的别名：StrategyHub 按路径选 tab，聊天卡片
+    // 不再是页面里的第一张 `.n-card`（第一张是 V1 基线状态）。锚点用聊天气泡容器，
+    // 不靠「第几张卡」这种排位假设。
+    await expect(page.locator('.copilot-page')).toContainText('策略 Copilot');
   });
 
   test('chat container and input area render', async ({ page }) => {

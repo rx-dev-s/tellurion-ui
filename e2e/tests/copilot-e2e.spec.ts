@@ -49,7 +49,9 @@ test.describe('P1-30: AI Copilot E2E', () => {
     await page.waitForLoadState('domcontentloaded');
 
     await expect(page.locator('.copilot-page')).toBeVisible();
-    await expect(page.locator('.n-card').first()).toContainText('策略 Copilot');
+    // B-04：`/copilot` 是 strategy-lab 的别名，页面里第一张卡是 V1 基线状态；
+    // 用聊天页容器做锚点，不用「第几张卡」的排位假设。
+    await expect(page.locator('.copilot-page')).toContainText('策略 Copilot');
   });
 
   test('UI: 自然语言输入 → 用户消息渲染', async ({ page }) => {

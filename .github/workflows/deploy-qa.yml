@@ -13,7 +13,7 @@ jobs:
   build-and-deploy:
     # 钉到具体 runner：QA 的镜像同时存在于该机的 k3s containerd 缓存里，换一台
     # runner 构建出来的镜像不会被节点复用，部署会停在 ImagePullBackOff。
-    runs-on: [self-hosted, ruoxi-mbp-15]
+    runs-on: self-hosted
     steps:
       - name: Checkout Application Code
         uses: actions/checkout@v4

@@ -28,7 +28,18 @@ RUN npm run build
 FROM nginx:1.27-alpine
 
 # 官方镜像的 default.conf 只监听 80、没有反代，整份换掉。
-COPY deploy/nginx-spa.conf /etc/nginx/conf.d/default.conf
+#
+# 放**模板**目录而不是 conf.d：官方 entrypoint 的 20-envsubst-on-templates.sh
+# 会把它渲染到 /etc/nginx/conf.d/default.conf，并把 ${NGINX_BACKEND} /
+# ${NGINX_DNS} 换成环境变量。原因是 nginx 的 resolver 不认 search 后缀 ——
+# k8s 里必须是 FQDN、compose 里是裸服务名，只能由环境注入（见 conf 头注释）。
+COPY deploy/nginx-spa.conf.template /etc/nginx/templates/default.conf.template
+
+# 默认值 = compose 口径（Docker 内嵌 DNS）；k8s 用 env 覆盖成
+# analysis-service.<ns>.svc.cluster.local + CoreDNS ClusterIP。
+# 有默认值很关键：模板里未定义的变量不会被替换，nginx 会因为空的 backend 起不来。
+ENV NGINX_BACKEND=analysis-service:8085 \
+    NGINX_DNS=127.0.0.11
 
 COPY --from=web-build /web/dist /usr/share/nginx/html
 

@@ -1,9 +1,18 @@
 # nginx — Vue SPA 托管 + /api 反代（AUD-32）
 #
-# 这个文件被 Dockerfile.web 放进 /etc/nginx/conf.d/default.conf，
-# compose 与 k8s **共用同一份** —— 两边服务名都叫 analysis-service
-# （compose 的服务名 / k8s 的 Service 名 + Pod 内的 search domain），
-# 所以反代目标写一次就够。
+# ⚠️ 这是**模板**，由官方镜像的 docker-entrypoint.d/20-envsubst-on-templates.sh
+# 在容器启动时把 ${NGINX_BACKEND} / ${NGINX_DNS} 替换成环境变量的值，输出到
+# /etc/nginx/conf.d/default.conf。Dockerfile 里 COPY 到 /etc/nginx/templates/
+# 并给了 compose 口径的默认值；k8s 用 env 覆盖。
+#
+# 为什么必须模板化（2026-12-11 实测，不是理论）：
+#   nginx 的 `resolver` 只查**绝对域名**，它**不会**套用 /etc/resolv.conf 的
+#   search 后缀。在 k8s 里写裸名 `analysis-service` 时解析返回 NXDOMAIN ——
+#   尽管同一个 pod 里 `wget http://analysis-service:8085/healthz` 是通的
+#   （那是 libc 走了 `search qa.svc.cluster.local`）。症状是 /api 全 502 而
+#   pod 探针全绿，非常容易误判成后端挂了。
+#   所以 k8s 注入 FQDN（analysis-service.qa.svc.cluster.local），compose 注入
+#   裸服务名（Docker 内嵌 DNS 能直接解析），一份模板覆盖两种形态。
 
 # ── 为什么由 nginx 反代 /api，而不是让前端直连 :8085 ──────────────
 # 前端的 API 基址默认是空字符串（web/src/api/client.ts:65 ——
@@ -11,9 +20,6 @@
 # 由 nginx 反代之后，浏览器看到的仍是同源的 /api/...，**前端一行都不用改**，
 # 而且连 CORS 都不用动：SERVER_CORS_ALLOWED_ORIGINS 现在是留空的
 # （= 不回显任何 ACAO，最安全的状态），同源请求根本不触发 CORS。
-#
-# 若改成让前端直连 :8085，就得把 http://<host>:8080 加进白名单 —— 那是把一个
-# 「最安全」的默认值换成「有一个源被放行」，只为省一层反代，不划算。
 
 # ── ⚠️ resolver 而不是写死 upstream ────────────────────────────
 # 直接写 `proxy_pass http://analysis-service:8085;` 时，nginx 在**启动时**
@@ -22,15 +28,7 @@
 #      启动失败（compose 里靠 depends_on 缓解，但重启后端换 IP 仍会断）；
 #   2. 后端容器重启后 IP 变了，nginx 仍打旧 IP。
 # 用变量 + resolver 让它在**每次请求时**解析（缓存 valid=10s）就能避开。
-#
-# 三个地址覆盖三种环境，nginx 会按顺序尝试：
-#   10.43.0.10  — k3s 默认 service CIDR（10.43.0.0/16）下的 CoreDNS
-#   10.96.0.10  — kubeadm 默认 service CIDR（10.96.0.0/12）下的 CoreDNS
-#   127.0.0.11  — Docker 的内嵌 DNS（compose 自定义网络）
-# ⚠️ k8s 集群若改过 service CIDR，前两个地址要跟着改（`kubectl -n kube-system
-#    get svc kube-dns -o jsonpath='{.spec.clusterIP}'` 是唯一判据）。2026-12-11
-#    在 homelab QA（k3s）实测：只写 10.96.0.10 时 `/api` 反代解析必然失败。源码即真相：
-#    nginx 的 resolver 只认这里列的地址，**不会**回落 /etc/resolv.conf。
+# 注意：变量形式的 resolver 要求后端名是**绝对域名**（见文件头）。
 
 server {
     listen 8080;
@@ -39,8 +37,8 @@ server {
     root /usr/share/nginx/html;
     index index.html;
 
-    resolver 10.43.0.10 10.96.0.10 127.0.0.11 valid=10s ipv6=off;
-    set $backend "analysis-service:8085";
+    resolver ${NGINX_DNS} valid=10s ipv6=off;
+    set $backend "${NGINX_BACKEND}";
 
     # 带内容指纹的产物可以长缓存；index.html 必须每次校验，否则发版后
     # 浏览器还拿着旧的外壳，会去请求已经被删掉的旧 assets。
@@ -76,6 +74,21 @@ server {
         proxy_read_timeout 3600s;
         proxy_send_timeout 3600s;
         add_header X-Accel-Buffering "no" always;
+    }
+
+    # 探针：core 的规范名是 /healthz（X-PROBE-CANONICAL-HEALTHZ），它不在
+    # /api 前缀下。不显式反代的话，这两个路径会落到下面的 history 回退，回一页
+    # HTML 200 —— 比 404 更难查：状态码是绿的，body 不是 JSON。
+    # /api/health 是 core 的 deprecated 别名（带 Deprecation/Warning 头），
+    # 仍由上面的 location /api/ 穿过去，供旧镜像的 HEALTHCHECK 用。
+    location ~ ^/(healthz|readyz)$ {
+        proxy_pass http://$backend$request_uri;
+
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
     }
 
     # SPA history 模式（web/src/router 用 createWebHistory）：

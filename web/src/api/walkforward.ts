@@ -14,11 +14,18 @@
 import api from './client'
 
 export interface WalkForwardParams {
-  /** 后端字段无 JSON tag ⇒ 键是大驼峰。 */
-  TrainDays: number
-  TestDays: number
-  StepDays: number
-  MinTrainDays: number
+  /**
+   * 线上键是 snake_case（后端 `domain.WalkForwardParams` 的 json tag）。
+   *
+   * 全部可省略：省略 = 由后端按默认窗口（250/60/60）跑；显式 0 / 负数非法，
+   * 后端回 400。**不要**再发大驼峰 `TrainDays` —— 旧字段没有 tag 时会被
+   * encoding/json 整段静默丢弃，出现「页面改了窗口、后端跑默认值」的断点。
+   */
+  train_days?: number
+  test_days?: number
+  step_days?: number
+  /** 省略 = 引擎按 train_days/2 取；显式 0 / 负数非法。 */
+  min_train_days?: number
 }
 
 /**

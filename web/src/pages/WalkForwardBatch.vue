@@ -349,9 +349,9 @@ const wf = reactive({
   end: '2025-12-31',
   capital: 1_000_000,
   riskFree: 0.02,
-  trainDays: 250,
-  testDays: 60,
-  stepDays: 60,
+  trainDays: 250 as number | null,
+  testDays: 60 as number | null,
+  stepDays: 60 as number | null,
   // 隔离带必须由用户显式给出：null = 没填。**不设静默默认值** —— 后端对
   // 缺字段 / 两项皆 0 直接 400，代填一个数字等于替用户决定「隔离多少」。
   purgeDays: null as number | null,
@@ -408,6 +408,11 @@ async function handleWalkForward() {
     wfError.value = error
     return
   }
+  // 切窗参数与后端同口径：null = 没填，不替用户代填默认值。
+  if (wf.trainDays === null || wf.testDays === null || wf.stepDays === null) {
+    wfError.value = 'Train / Test / Step 必须填写正整数（交易日）'
+    return
+  }
   wfRunning.value = true
   try {
     wfReport.value = await runWalkForward({
@@ -418,11 +423,11 @@ async function handleWalkForward() {
       initial_capital: wf.capital,
       risk_free_rate: wf.riskFree,
       walk_forward_params: {
-        TrainDays: wf.trainDays ?? 250,
-        TestDays: wf.testDays ?? 60,
-        StepDays: wf.stepDays ?? 60,
-        // 0 = 由后端取 train/2（handlers_walkforward.go:60-62）。
-        MinTrainDays: 0,
+        train_days: wf.trainDays,
+        test_days: wf.testDays,
+        step_days: wf.stepDays,
+        // min_train_days 省略 = 引擎按 train_days/2 取；显式 0 会被后端 400，
+        // 所以这里刻意不发这个键（旧代码发 MinTrainDays: 0 是错的）。
       },
       purge_embargo: band,
     })

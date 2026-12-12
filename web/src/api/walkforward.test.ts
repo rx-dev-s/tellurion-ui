@@ -21,7 +21,7 @@ beforeEach(() => {
 })
 
 describe('walk-forward', () => {
-  it('POST /api/walkforward 透传请求体（walk_forward_params 为大驼峰）', async () => {
+  it('POST /api/walkforward 透传请求体（walk_forward_params 为 snake_case）', async () => {
     vi.mocked(api.post).mockResolvedValue({ windows: [] })
     const req: WalkForwardRequest = {
       strategy: 'ma_cross',
@@ -29,16 +29,18 @@ describe('walk-forward', () => {
       start_date: '2022-01-01',
       end_date: '2025-12-31',
       walk_forward_params: {
-        TrainDays: 250,
-        TestDays: 60,
-        StepDays: 60,
-        MinTrainDays: 0,
+        train_days: 250,
+        test_days: 60,
+        step_days: 60,
       },
       // V-27：隔离带必填，后端对缺省 / 两项皆 0 直接 400。
       purge_embargo: { purge_days: 5, embargo_days: 0 },
     }
     await runWalkForward(req)
     expect(api.post).toHaveBeenCalledWith('/api/walkforward', req)
+    // 线上键必须是 snake_case：大驼峰会被后端严格解码拒掉（或旧版静默丢弃）。
+    const body = vi.mocked(api.post).mock.calls[0][1] as WalkForwardRequest
+    expect(Object.keys(body.walk_forward_params)).toEqual(['train_days', 'test_days', 'step_days'])
   })
 
   it('报告里的 leakage_control 原样透传（不由客户端编造）', async () => {
@@ -57,7 +59,7 @@ describe('walk-forward', () => {
       stock_pool: ['600000'],
       start_date: '2022-01-01',
       end_date: '2025-12-31',
-      walk_forward_params: { TrainDays: 250, TestDays: 60, StepDays: 60, MinTrainDays: 0 },
+      walk_forward_params: { train_days: 250, test_days: 60, step_days: 60 },
       purge_embargo: { purge_days: 5, embargo_days: 0 },
     })
     expect(report.leakage_control?.oos_status).toBe('unlocked')

@@ -1,10 +1,11 @@
 <template>
   <n-card title="手动下单（纸面 / Mock）" embedded data-testid="manual-order-panel">
     <!--
-      提交前就告知：这条路径今天没有风控在判。
-      依据是 core 的现行口径（ADR-046 修订 2026-12-01 §5），不是前端从响应推的：
-      手工单 `manual_order` 适用闸门集为空，六道门全部落「未评估」。
-      补触发源的前置单：CORE-V2-W5-V42-MANUAL-ORDER-SOURCES。
+      提交前就告知：这条路径只判硬边界，其余门是「未评估」。
+      依据是 core 的现行口径（ADR-046 修订 2026-12-01 §5 + GatePreset）：
+      手工单 `manual_order` 的适用集只有边界（bounds）真判；新鲜度 / 熔断 /
+      冷静期 / 换手 / 流动性 五道因缺触发源或取数口而 `not_evaluated`，
+      逐条原因以响应里的 `risk_chain.gates[].reason` 为准，不在前端推断。
     -->
     <n-alert
       type="warning"
@@ -12,10 +13,10 @@
       class="preflight"
       data-testid="manual-order-preflight"
     >
-      按 core 现行口径：手工单（<code>manual_order</code>）的适用闸门集为空 —— 提交后六道门都会是
-      「未评估」，<strong>本次订单不会经过任何风控闸门裁决</strong>。补触发源的前置单是
-      <code>CORE-V2-W5-V42-MANUAL-ORDER-SOURCES</code>；实际结论以响应里的
-      <code>risk_chain</code> 为准。
+      按 core 现行口径：手工单（<code>manual_order</code>）只有<strong>硬边界</strong>会真判；
+      新鲜度 / 熔断 / 冷静期 / 换手 / 流动性 五道为「未评估」（缺触发源或取数口，
+      不是默认通过）。实际结论以响应里的 <code>risk_chain</code> 为准；补触发源的前置单是
+      <code>CORE-V2-W5-V42-MANUAL-ORDER-SOURCES</code>。
     </n-alert>
 
     <div class="order-form">
@@ -147,6 +148,19 @@ const submitting = ref(false)
 const submitError = ref('')
 const last = ref<CreateOrderResponse | null>(null)
 
+// F9：一次订单意图一个幂等键。提交失败后**复用**同一个键重试（网关幂等重放），
+// 只有成功、或表单内容确实变了（另一笔意图）才换新键。
+let pendingClientOrderID = ''
+let pendingSignature = ''
+
+function newClientOrderID(): string {
+  const uuid =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID().replace(/-/g, '')
+      : `${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`
+  return `core-${uuid.slice(0, 32)}`
+}
+
 const canSubmit = computed(
   () => form.symbol.trim() !== '' && form.quantity !== null && form.quantity > 0,
 )
@@ -164,7 +178,18 @@ async function submit() {
     }
     // 价格可空：不填就不发这个键，不拿 0 代替「没填」
     if (form.price !== null) req.price = form.price
+
+    const signature = JSON.stringify(req)
+    if (pendingSignature !== signature || pendingClientOrderID === '') {
+      pendingClientOrderID = newClientOrderID()
+      pendingSignature = signature
+    }
+    req.client_order_id = pendingClientOrderID
+
     last.value = await createOrder(req)
+    // 成功后才清空：下一笔是新的意图。
+    pendingClientOrderID = ''
+    pendingSignature = ''
     emit('submitted', last.value)
   } catch (e: unknown) {
     submitError.value = e instanceof Error ? e.message : String(e)

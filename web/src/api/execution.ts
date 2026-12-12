@@ -57,6 +57,11 @@ export interface CreateOrderRequest {
   type?: 'market' | 'limit' | 'stop' | 'trailing'
   quantity: number
   price?: number
+  /**
+   * 订单意图幂等键（F9）：调用方生成、重试复用同一值。
+   * 同一键重发 ⇒ 网关幂等重放，不产生第二笔；缺省则由通道生成（不推荐）。
+   */
+  client_order_id?: string
 }
 
 // ── 闸门链结论（ADR-046 修订 2026-12-01，V-42.P4） ────────────────────

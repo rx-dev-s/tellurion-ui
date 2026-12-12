@@ -36,6 +36,8 @@ const chain = {
   ],
 }
 
+const CLIENT_ORDER_ID = /^core-[0-9a-f]+$/
+
 function mountPanel() {
   return mount(ManualOrderPanel)
 }
@@ -52,12 +54,13 @@ describe('ManualOrderPanel — 提交前就说明这条路径没有风控在判'
     vi.mocked(execApi.createOrder).mockReset()
   })
 
-  it('未提交时就显示「不会经过任何风控闸门裁决」，不是等结果出来才说', () => {
+  it('未提交时就显示「只有硬边界会真判、其余五道未评估」，不是等结果出来才说', () => {
     const w = mountPanel()
 
     const preflight = w.find('[data-testid="manual-order-preflight"]')
     expect(preflight.exists()).toBe(true)
-    expect(preflight.text()).toContain('不会经过任何风控闸门裁决')
+    expect(preflight.text()).toContain('硬边界')
+    expect(preflight.text()).toContain('未评估')
     expect(preflight.text()).toContain('manual_order')
     // 未提交时没有任何结论块 —— 不凭空画一个 verdict
     expect(w.find('[data-testid="risk-chain-verdict"]').exists()).toBe(false)
@@ -70,18 +73,24 @@ describe('ManualOrderPanel — 201 的 risk_chain 原样上屏', () => {
     vi.mocked(execApi.createOrder).mockReset()
   })
 
-  it('提交请求体按表单发出，价格未填时不带 price', async () => {
+  it('提交请求体按表单发出，价格未填时不带 price，且带幂等键', async () => {
     vi.mocked(execApi.createOrder).mockResolvedValue({ ...baseOrder, risk_chain: chain })
     const w = mountPanel()
 
     await fillAndSubmit(w)
 
-    expect(execApi.createOrder).toHaveBeenCalledWith({
-      symbol: '600000.SH',
-      side: 'long',
-      type: 'market',
-      quantity: 100,
-    })
+    expect(execApi.createOrder).toHaveBeenCalledTimes(1)
+    const req = vi.mocked(execApi.createOrder).mock.calls[0][0]
+    expect(req).toEqual(
+      expect.objectContaining({
+        symbol: '600000.SH',
+        side: 'long',
+        type: 'market',
+        quantity: 100,
+      }),
+    )
+    expect(req).not.toHaveProperty('price')
+    expect(req.client_order_id).toMatch(CLIENT_ORDER_ID)
     // 写请求不自动重发
     expect(vi.mocked(execApi.createOrder).mock.calls.length).toBe(1)
   })
@@ -122,5 +131,61 @@ describe('ManualOrderPanel — 201 的 risk_chain 原样上屏', () => {
     expect(w.find('[data-testid="manual-order-error"]').text()).toContain('需要 trader 角色')
     expect(w.find('[data-testid="manual-order-result"]').exists()).toBe(false)
     expect(w.find('[data-testid="risk-chain-verdict"]').exists()).toBe(false)
+  })
+})
+
+describe('ManualOrderPanel — 同一笔订单意图复用同一个 client_order_id', () => {
+  beforeEach(() => {
+    vi.mocked(execApi.createOrder).mockReset()
+  })
+
+  it('首次失败后原样重提：复用同一个幂等键', async () => {
+    vi.mocked(execApi.createOrder).mockRejectedValue(new ApiError(503, '通道暂不可用'))
+    const w = mountPanel()
+
+    await fillAndSubmit(w)
+    await w.find('[data-testid="manual-order-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(execApi.createOrder).toHaveBeenCalledTimes(2)
+    const first = vi.mocked(execApi.createOrder).mock.calls[0][0]
+    const second = vi.mocked(execApi.createOrder).mock.calls[1][0]
+    expect(first.client_order_id).toMatch(CLIENT_ORDER_ID)
+    expect(second.client_order_id).toBe(first.client_order_id)
+  })
+
+  it('成功之后再次提交：换新键（这是另一笔意图）', async () => {
+    vi.mocked(execApi.createOrder).mockResolvedValue({ ...baseOrder })
+    const w = mountPanel()
+
+    await fillAndSubmit(w)
+    await w.find('[data-testid="manual-order-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(execApi.createOrder).toHaveBeenCalledTimes(2)
+    const ids = vi
+      .mocked(execApi.createOrder)
+      .mock.calls.map((c) => c[0].client_order_id)
+    expect(ids[0]).toMatch(CLIENT_ORDER_ID)
+    expect(ids[1]).toMatch(CLIENT_ORDER_ID)
+    expect(ids[1]).not.toBe(ids[0])
+  })
+
+  it('失败后改了表单再提交：换新键（意图已变）', async () => {
+    vi.mocked(execApi.createOrder).mockRejectedValue(new ApiError(503, '通道暂不可用'))
+    const w = mountPanel()
+
+    await fillAndSubmit(w)
+    await w.find('[data-testid="manual-order-quantity"] input').setValue('200')
+    await w.find('[data-testid="manual-order-submit"]').trigger('click')
+    await flushPromises()
+
+    expect(execApi.createOrder).toHaveBeenCalledTimes(2)
+    const ids = vi
+      .mocked(execApi.createOrder)
+      .mock.calls.map((c) => c[0].client_order_id)
+    expect(ids[0]).toMatch(CLIENT_ORDER_ID)
+    expect(ids[1]).toMatch(CLIENT_ORDER_ID)
+    expect(ids[1]).not.toBe(ids[0])
   })
 })

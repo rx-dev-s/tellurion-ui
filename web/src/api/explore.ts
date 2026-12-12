@@ -167,6 +167,30 @@ export function stopExplore(runID: string): Promise<{ run_id: string; stopping: 
   )
 }
 
+/**
+ * F8：run 台账（F6 落库的 `ai.explore_runs`）。
+ *
+ * 与 `getExploreStatus` 的区别：status 读的是**进程内**实时状态，进程重启后就没有了；
+ * 台账是持久化的"跑过哪几轮、最后停在哪"，`status` 可能是 `interrupted`（启动期收尸）。
+ * 列表不含 `result`（终局结论体积大），需要结论请按 run_id 取 status。
+ */
+export interface ExploreRun {
+  run_id: string
+  description: string
+  status: 'running' | 'completed' | 'cancelled' | 'failed' | 'interrupted' | string
+  max_tries: number
+  attempts: number
+  admitted: boolean
+  error_message?: string
+  started_at: string
+  finished_at?: string | null
+  updated_at: string
+}
+
+export function listExploreRuns(limit = 50): Promise<{ runs: ExploreRun[] }> {
+  return api.get<{ runs: ExploreRun[] }>(`/api/explore/runs?limit=${limit}`)
+}
+
 // ── G2/G3/G4：人的三只手（agent 已实现，经 core `/api/explore/*` 反代到达 UI） ──
 
 /** G2 指方向：只作用于**后续**尝试；run 已结束 → 409（不接受永远不会生效的承诺） */

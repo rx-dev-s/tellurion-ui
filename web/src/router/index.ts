@@ -77,6 +77,14 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '探索观察' },
       },
       {
+        // F8：研究闭环总览 —— run 台账 + 统一待办。不做跨服务聚合缓存（ODR-078 D7），
+        // 页面直接读 agent 台账 / 采纳台账 / core 审阅角标三个只读端点。
+        path: 'research',
+        name: 'research-overview',
+        component: () => import('@/pages/ResearchOverview.vue'),
+        meta: { title: '研究总览' },
+      },
+      {
         // B-02 审阅台：按平台宽度 × 因果强度排序候选（近似），并写采纳裁决（G6）。
         path: 'review',
         name: 'review',

@@ -25,6 +25,7 @@ import { NIcon } from 'naive-ui'
 import {
   AnalyticsOutline,
   FlashOutline,
+  FlaskOutline,
   SearchOutline,
   SettingsOutline,
 } from '@vicons/ionicons5'
@@ -43,6 +44,7 @@ interface NavTile {
 // accent 是装饰性标识色：磁贴从 §0.2 系列带取（系列带无状态语义，可借），
 // 不承载概率/确定性语义。B-04 后 Copilot 并入策略库 tab，不再单独占一张磁贴。
 const tiles: NavTile[] = [
+  { to: '/research', icon: h(NIcon, null, () => h(FlaskOutline)), title: '研究总览', desc: 'run 台账 · 统一待办', color: 'var(--q-series-4)', testid: 'nav-tile-research' },
   { to: '/backtest', icon: h(NIcon, null, () => h(AnalyticsOutline)), title: '回测引擎', desc: '单股票/组合回测分析', color: 'var(--q-primary)', testid: 'nav-tile-backtest' },
   { to: '/screener', icon: h(NIcon, null, () => h(SearchOutline)), title: '选股与市场', desc: '多因子筛选与排名', color: 'var(--q-series-2)', testid: 'nav-tile-screener' },
   { to: '/strategy-lab', icon: h(NIcon, null, () => h(SettingsOutline)), title: '策略库', desc: '策略管理 · 编辑器 · Copilot', color: 'var(--q-series-3)', testid: 'nav-tile-strategy-lab' },

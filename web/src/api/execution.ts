@@ -128,6 +128,11 @@ export interface RiskChainReport {
  */
 export interface CreateOrderResponse extends OrderResult {
   risk_chain?: RiskChainReport
+  /**
+   * 提交超时/通道不可用后，core 按同一 `client_order_id` 查单把此前那笔找回来了
+   * （F9）。这是**旧单**，不是本次新成交——前端必须显式说明，且不得据此再下新单。
+   */
+  recovered?: boolean
 }
 
 /** 账户摘要：openapi 只声明 `type: object`，不虚构字段，按后端返回的键值渲染 */

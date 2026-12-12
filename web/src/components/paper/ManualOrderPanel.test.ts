@@ -132,6 +132,18 @@ describe('ManualOrderPanel — 201 的 risk_chain 原样上屏', () => {
     expect(w.find('[data-testid="manual-order-result"]').exists()).toBe(false)
     expect(w.find('[data-testid="risk-chain-verdict"]').exists()).toBe(false)
   })
+
+  it('recovered=true：标明是查单找回的旧单，不冒充本次新成交', async () => {
+    vi.mocked(execApi.createOrder).mockResolvedValue({ ...baseOrder, recovered: true })
+    const w = mountPanel()
+
+    await fillAndSubmit(w)
+
+    const recovered = w.find('[data-testid="manual-order-recovered"]')
+    expect(recovered.exists()).toBe(true)
+    expect(recovered.text()).toContain('旧单')
+    expect(w.find('[data-testid="manual-order-result"]').text()).toContain('ord-1')
+  })
 })
 
 describe('ManualOrderPanel — 同一笔订单意图复用同一个 client_order_id', () => {

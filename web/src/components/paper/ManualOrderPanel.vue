@@ -86,6 +86,15 @@
     </n-alert>
 
     <div v-if="last" class="order-result" data-testid="manual-order-result">
+      <n-alert
+        v-if="last.recovered"
+        type="warning"
+        :bordered="false"
+        data-testid="manual-order-recovered"
+      >
+        这次提交没有正常受理：core 按同一个幂等键（client_order_id）找回了此前那笔订单。
+        下面展示的是**旧单**，不是新成交；确认状态后再决定是否重新下单。
+      </n-alert>
       <p class="order-result-line">
         订单 <code>{{ last.order_id }}</code> · 状态 {{ last.status }}
       </p>

@@ -29,6 +29,27 @@ export function recordAdoption(req: AdoptionRequest): Promise<AdoptionRecord> {
   return api.post<AdoptionRecord>('/api/pipeline/adoption', req)
 }
 
+/**
+ * F7：事后回填一次结果（pending → resolved）。
+ *
+ * `outcome_hit` 必填；缺字段后端 400（不会把"没填"当未命中）。同一 proposal
+ * 只能回填一次：重复 → 409，`result_ref` 为空则保留首次裁决时的值。
+ */
+export interface ResolveAdoptionRequest {
+  outcome_hit: boolean
+  result_ref?: string
+}
+
+export function resolveAdoption(
+  proposalId: string,
+  req: ResolveAdoptionRequest,
+): Promise<AdoptionRecord> {
+  return api.post<AdoptionRecord>(
+    `/api/pipeline/adoption/${encodeURIComponent(proposalId)}/resolve`,
+    req,
+  )
+}
+
 export interface CalibrationEntry {
   proposal_id: string
   actor: string

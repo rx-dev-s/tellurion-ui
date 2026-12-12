@@ -25,8 +25,16 @@
               <div class="stat-value" data-testid="ledger-resolved">{{ mainResolved }}</div>
             </div>
             <div class="stat">
-              <div class="stat-label">待回填</div>
-              <div class="stat-value" data-testid="ledger-pending">{{ pendingCount }}</div>
+              <div class="stat-label">待复盘 / 待回填</div>
+              <button
+                type="button"
+                class="stat-value as-link"
+                data-testid="ledger-pending"
+                :title="onlyPending ? '点击显示全部' : '点击只看待复盘 / 待回填'"
+                @click="onlyPending = !onlyPending"
+              >
+                {{ pendingCount }}
+              </button>
             </div>
             <div class="stat">
               <div class="stat-label">主样本命中率</div>
@@ -45,10 +53,18 @@
           <!-- 聚合口径必须写明是"按台账现算"，不能让它看起来像后端出的权威指标 -->
           <n-text depth="3" class="line" data-testid="ledger-method">
             聚合数按台账条目现算（非静默估算）；holdout 条目单独标注，不计入主样本命中率。
+            「待复盘 / 待回填」= 已裁决但结果未知（outcome_hit 为 null）：先复盘，再回填命中 / 未命中。
           </n-text>
+
+          <div v-if="resolveError" class="block" data-testid="ledger-resolve-error">
+            <n-alert type="error" title="结果回填失败">{{ resolveError }}</n-alert>
+          </div>
 
           <div v-if="entries.length === 0" class="ledger-empty" data-testid="ledger-empty">
             还没有采纳记录 —— 采纳裁决写入后会出现在这里。
+          </div>
+          <div v-else-if="displayEntries.length === 0" class="ledger-empty" data-testid="ledger-pending-empty">
+            没有待复盘 / 待回填的条目（点击上方数字恢复全部）。
           </div>
 
           <table v-else class="ledger-table" data-testid="ledger-table">
@@ -66,7 +82,7 @@
             </thead>
             <tbody>
               <tr
-                v-for="e in entries"
+                v-for="e in displayEntries"
                 :key="`${e.proposal_id}-${e.created_at}`"
                 :data-testid="`ledger-row-${e.proposal_id}`"
               >
@@ -101,7 +117,29 @@
                   <span v-else>主样本</span>
                 </td>
                 <td :data-testid="`ledger-outcome-${e.proposal_id}`">
-                  <template v-if="e.outcome_hit === null">待回填</template>
+                  <template v-if="e.outcome_hit === null">
+                    <div class="pending-line">待复盘 / 待回填</div>
+                    <div class="resolve-actions">
+                      <n-button
+                        size="tiny"
+                        secondary
+                        :loading="!!resolving[e.proposal_id]"
+                        :data-testid="`ledger-resolve-hit-${e.proposal_id}`"
+                        @click="resolve(e, true)"
+                      >
+                        命中
+                      </n-button>
+                      <n-button
+                        size="tiny"
+                        secondary
+                        :loading="!!resolving[e.proposal_id]"
+                        :data-testid="`ledger-resolve-miss-${e.proposal_id}`"
+                        @click="resolve(e, false)"
+                      >
+                        未命中
+                      </n-button>
+                    </div>
+                  </template>
                   <template v-else>{{ e.outcome_hit ? '命中' : '未命中' }}</template>
                 </td>
                 <td class="mono">{{ e.resolved_at ? dateOnly(e.resolved_at) : '—' }}</td>
@@ -117,14 +155,22 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { NAlert, NButton, NCard, NSpin, NTag, NText } from 'naive-ui'
-import { getCalibration, type Calibration, type CalibrationEntry } from '@/api/pipeline'
+import {
+  getCalibration,
+  resolveAdoption,
+  type Calibration,
+  type CalibrationEntry,
+} from '@/api/pipeline'
 
 /**
  * B-03 实验日志与采纳台账（审阅台第三 tab）。
  *
  * 数据只读 `GET /api/pipeline/calibration` 的 `entries`（G6 已落地的采纳记录，
  * 每条 = 一次实验的采纳裁决：proposal_id / 决策 / 理由 / 声称把握 / holdout / 结果）。
- * 本组件不做写操作、不造数：
+ *
+ * F7 起唯一写操作是「结果回填」（pending → 命中 / 未命中）；它只对尚未回填
+ * 的 proposal 生效一次，失败 409/404/503 原样展示，不静默重试。
+ * 其余口径不变：
  * - 读面没有的字段（run / seq 只能从 `proposal_id` 解析，实验取 `result_ref`）
  *   解析不出来就写「未登记」；
  * - 聚合数一律标注「按台账现算」，不冒充后端权威指标；
@@ -133,10 +179,18 @@ import { getCalibration, type Calibration, type CalibrationEntry } from '@/api/p
 const loading = ref(false)
 const data = ref<Calibration | null>(null)
 const error = ref('')
+const resolveError = ref('')
+const onlyPending = ref(false)
+const resolving = ref<Record<string, boolean>>({})
 
 const entries = computed<CalibrationEntry[]>(() => data.value?.entries ?? [])
 
 const pendingCount = computed(() => entries.value.filter((e) => e.outcome_hit === null).length)
+
+/** 待复盘筛选：点击「待复盘 / 待回填」数字后只列 outcome_hit 为 null 的条目。 */
+const displayEntries = computed<CalibrationEntry[]>(() =>
+  onlyPending.value ? entries.value.filter((e) => e.outcome_hit === null) : entries.value,
+)
 
 /** 主样本 = 非 holdout 且已回填；holdout 单独标注，不混进命中率分母 */
 const mainResolved = computed(
@@ -250,6 +304,27 @@ async function load() {
   }
 }
 
+/**
+ * 回填一次结果。后端对重复回填回 409、对不存在回 404、对未装配回 503 —
+ * 原样展示后端 message，不吞掉、不乐观改本地状态。
+ */
+async function resolve(e: CalibrationEntry, hit: boolean) {
+  if (resolving.value[e.proposal_id]) return
+  resolveError.value = ''
+  resolving.value = { ...resolving.value, [e.proposal_id]: true }
+  try {
+    await resolveAdoption(e.proposal_id, { outcome_hit: hit })
+    await load()
+  } catch (err: unknown) {
+    resolveError.value =
+      err instanceof Error ? err.message : '结果回填失败（后端未确认，台账未改）'
+  } finally {
+    const next = { ...resolving.value }
+    delete next[e.proposal_id]
+    resolving.value = next
+  }
+}
+
 onMounted(load)
 </script>
 
@@ -260,6 +335,26 @@ onMounted(load)
 
 .retry {
   margin-top: 8px;
+}
+
+.as-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  color: var(--q-accent, #2563eb);
+  text-decoration: underline dotted;
+}
+
+.pending-line {
+  font-size: 12px;
+  color: var(--q-text3);
+}
+
+.resolve-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
 }
 
 .stat-row {

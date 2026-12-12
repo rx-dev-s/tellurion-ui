@@ -9,11 +9,15 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { ApiError } from '@/api/client'
 import type { Calibration, CalibrationEntry } from '@/api/pipeline'
 
-const holder = vi.hoisted(() => ({ get: vi.fn() }))
+const holder = vi.hoisted(() => ({ get: vi.fn(), resolve: vi.fn() }))
 
 vi.mock('@/api/pipeline', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/pipeline')>()
-  return { ...actual, getCalibration: () => holder.get() }
+  return {
+    ...actual,
+    getCalibration: () => holder.get(),
+    resolveAdoption: (id: string, req: unknown) => holder.resolve(id, req),
+  }
 })
 
 import AdoptionLedger from './AdoptionLedger.vue'
@@ -98,9 +102,9 @@ describe('AdoptionLedger — B-03 台账', () => {
     expect(w.find('[data-testid="ledger-run-link-legacy-entry"]').exists()).toBe(false)
     expect(w.find('[data-testid="ledger-trace-legacy-entry"]').text()).toContain('未登记')
 
-    // 结果三态：命中 / 待回填 / 未命中
+    // 结果三态：命中 / 待复盘（待回填） / 未命中
     expect(w.find('[data-testid="ledger-outcome-run-1:2"]').text()).toBe('命中')
-    expect(w.find('[data-testid="ledger-outcome-run-1:3"]').text()).toBe('待回填')
+    expect(w.find('[data-testid="ledger-outcome-run-1:3"]').text()).toContain('待复盘 / 待回填')
     expect(w.find('[data-testid="ledger-outcome-legacy-entry"]').text()).toBe('未命中')
     expect(w.find('[data-testid="ledger-holdout"]').exists()).toBe(true)
 
@@ -178,5 +182,61 @@ describe('AdoptionLedger — B-03 台账', () => {
     const src = readFileSync(join(process.cwd(), 'src/components/review/AdoptionLedger.vue'), 'utf-8')
     expect(src).not.toMatch(/VALIDATED|VERIFIED|已验证|已认证/)
     expect(src).not.toMatch(/Merkle|冷密钥|Git Snapshot|投委会|xlsx|pdf/i)
+  })
+})
+
+describe('AdoptionLedger — F7 结果回填闭环', () => {
+  it('pending 行可一键回填命中，并重新拉台账', async () => {
+    const pendingEntry = entry({
+      proposal_id: 'run-2:1',
+      outcome_hit: null,
+      resolved_at: null,
+    })
+    const resolvedEntry = entry({
+      proposal_id: 'run-2:1',
+      outcome_hit: true,
+      resolved_at: '2026-12-13T09:00:00Z',
+    })
+    holder.get
+      .mockResolvedValueOnce(calibration([pendingEntry]))
+      .mockResolvedValueOnce(calibration([resolvedEntry]))
+    holder.resolve.mockResolvedValue({})
+
+    const w = await render()
+    await w.find('[data-testid="ledger-resolve-hit-run-2:1"]').trigger('click')
+    await flushPromises()
+
+    expect(holder.resolve).toHaveBeenCalledWith('run-2:1', { outcome_hit: true })
+    expect(holder.get).toHaveBeenCalledTimes(2)
+    expect(w.find('[data-testid="ledger-outcome-run-2:1"]').text()).toBe('命中')
+  })
+
+  it('回填失败原样展示后端错误，且不改本地台账', async () => {
+    const pendingEntry = entry({ proposal_id: 'run-2:2', outcome_hit: null, resolved_at: null })
+    holder.get.mockResolvedValue(calibration([pendingEntry]))
+    holder.resolve.mockRejectedValue(new ApiError(409, 'adoption decision already resolved'))
+
+    const w = await render()
+    await w.find('[data-testid="ledger-resolve-miss-run-2:2"]').trigger('click')
+    await flushPromises()
+
+    expect(holder.get).toHaveBeenCalledTimes(1)
+    expect(w.find('[data-testid="ledger-resolve-error"]').text()).toContain('already resolved')
+    expect(w.find('[data-testid="ledger-outcome-run-2:2"]').text()).toContain('待复盘 / 待回填')
+  })
+
+  it('点击「待复盘 / 待回填」数字只列 outcome_hit=null 的条目', async () => {
+    holder.get.mockResolvedValue(
+      calibration([
+        entry(),
+        entry({ proposal_id: 'run-3:2', outcome_hit: null, resolved_at: null }),
+      ]),
+    )
+    const w = await render()
+    expect(w.findAll('[data-testid^="ledger-row-"]')).toHaveLength(2)
+    await w.find('[data-testid="ledger-pending"]').trigger('click')
+    const rows = w.findAll('[data-testid^="ledger-row-"]')
+    expect(rows).toHaveLength(1)
+    expect(rows[0].attributes('data-testid')).toBe('ledger-row-run-3:2')
   })
 })

@@ -115,7 +115,7 @@ const pendingTip = computed(() => {
     return reviewPendingError.value ? `取数失败：${reviewPendingError.value}` : '正在读取待审阅数'
   }
   if (p.pending != null) {
-    return `共 ${p.pending} 条待审阅${p.as_of ? `（截至 ${p.as_of}）` : ''}`
+    return `共 ${p.pending} 条待审阅（含待你裁决的采纳提案与待复盘 / 待回填的结果${p.as_of ? `；截至 ${p.as_of}` : ''}）`
   }
   const down = p.sources.filter((s) => s.status !== 'available').map((s) => s.name)
   if (!down.length) return '没有已配置的审阅源，读数未知（不写成 0）'

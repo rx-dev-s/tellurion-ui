@@ -15,6 +15,7 @@
       四个数字来自三处各自独立的只读接口：审阅角标来自 core 的聚合读面，
       待回填来自采纳台账，run 台账与故障/待复核来自 agent 的探索台账。
       任一源读不到就显示「—」，不把未知画成 0。
+      终局评估在隔离库上跑一次、结果只记录不自动准入。
     </n-alert>
 
     <n-grid :cols="4" :x-gap="12" :y-gap="12" class="todo-grid">
@@ -63,6 +64,7 @@
             <th>开始</th>
             <th>结束</th>
             <th>错误</th>
+            <th>终局评估</th>
           </tr>
         </thead>
         <tbody>
@@ -76,15 +78,137 @@
             <td>{{ fmtTs(r.started_at) }}</td>
             <td>{{ fmtTs(r.finished_at) }}</td>
             <td class="cell-ellipsis" :title="r.error_message">{{ r.error_message || '—' }}</td>
+            <td>
+              <!-- 终局评估入口：状态与结果都按 run 逐行判定（每 run 一次，不可重试） -->
+              <div
+                v-if="!evalCells[r.run_id]?.available"
+                class="eval-na"
+                :title="evalCells[r.run_id]?.why"
+              >
+                —
+              </div>
+              <div v-else class="eval-cell">
+                <n-button
+                  size="tiny"
+                  :data-testid="`terminal-eval-${r.run_id}`"
+                  :disabled="!!evalCells[r.run_id].resultTag"
+                  @click="openEval(r)"
+                >
+                  {{ evalCells[r.run_id].buttonLabel }}
+                </n-button>
+                <div
+                  v-if="evalCells[r.run_id].resultTag"
+                  class="eval-result"
+                  :data-testid="`terminal-eval-result-${r.run_id}`"
+                >
+                  <n-tag size="small" :type="evalCells[r.run_id].resultTag === 'success' ? 'success' : 'error'">
+                    {{ evalCells[r.run_id].resultLabel }}
+                  </n-tag>
+                  <div class="eval-result-text">{{ evalCells[r.run_id].resultText }}</div>
+                </div>
+              </div>
+            </td>
           </tr>
         </tbody>
       </table>
     </n-card>
+
+    <!-- 终局 holdout 评估：每 run 一次，提交即锁定（失败也算这次提交的结论） -->
+    <n-modal v-model:show="evalOpen" preset="card" style="width: 560px" title="终局评估（holdout）">
+      <div class="terminal-eval" data-testid="terminal-eval-modal">
+        <n-space vertical>
+          <div class="eval-field">
+            <div class="eval-label">run_id</div>
+            <code data-testid="terminal-eval-run-id">{{ evalTarget?.run_id }}</code>
+          </div>
+          <div class="eval-field">
+            <div class="eval-label">strategy（必填）</div>
+            <n-input
+              v-model:value="evalForm.strategy"
+              placeholder="expression_template"
+              data-testid="terminal-eval-strategy"
+            />
+          </div>
+          <div class="eval-field">
+            <div class="eval-label">stock_pool（必填，逗号分隔）</div>
+            <n-input
+              v-model:value="evalForm.stockPool"
+              placeholder="600000.SH, 000001.SZ"
+              data-testid="terminal-eval-pool"
+            />
+          </div>
+          <div class="eval-field">
+            <div class="eval-label">start_date（必填，YYYY-MM-DD）</div>
+            <n-input
+              v-model:value="evalForm.startDate"
+              placeholder="YYYY-MM-DD"
+              data-testid="terminal-eval-start"
+            />
+          </div>
+          <div class="eval-field">
+            <div class="eval-label">end_date（必填，YYYY-MM-DD）</div>
+            <n-input
+              v-model:value="evalForm.endDate"
+              placeholder="YYYY-MM-DD"
+              data-testid="terminal-eval-end"
+            />
+          </div>
+          <div class="eval-field">
+            <div class="eval-label">initial_capital（必填，&gt; 0）</div>
+            <n-input-number
+              v-model:value="evalCapital"
+              :min="0.01"
+              placeholder="初始资金"
+              style="width: 100%"
+              data-testid="terminal-eval-capital"
+            />
+          </div>
+          <!-- locked_params 只从「参数锁定档案」读：没有档案就在本地拦下，不编默认值 -->
+          <div class="eval-field">
+            <div class="eval-label">locked_params</div>
+            <div v-if="lockProfile" class="eval-lock" data-testid="terminal-eval-lock">
+              <div>fill_timing：{{ lockProfile.params.fill_timing }}</div>
+              <div>slippage_rate：{{ lockProfile.params.slippage_rate }}</div>
+              <div>commission_rate：{{ lockProfile.params.commission_rate }}</div>
+            </div>
+            <n-alert v-else type="warning" data-testid="terminal-eval-lock-warning">
+              未设置参数锁定（locked_params）：请先在参数锁定面板保存 fill_timing / slippage_rate / commission_rate
+            </n-alert>
+          </div>
+          <div class="eval-field">
+            <div class="eval-label">protocol_ref（可选）</div>
+            <n-input v-model:value="evalForm.protocolRef" data-testid="terminal-eval-protocol" />
+          </div>
+          <div class="eval-field">
+            <div class="eval-label">hypothesis（可选）</div>
+            <n-input v-model:value="evalForm.hypothesis" data-testid="terminal-eval-hypothesis" />
+          </div>
+          <n-alert v-if="evalError" type="error" data-testid="terminal-eval-error">
+            {{ evalError }}
+          </n-alert>
+        </n-space>
+      </div>
+      <template #footer>
+        <n-space justify="end">
+          <n-button size="small" @click="evalOpen = false">取消</n-button>
+          <n-button
+            size="small"
+            type="primary"
+            :loading="evalSubmitting"
+            :disabled="!canSubmitEval"
+            data-testid="terminal-eval-submit"
+            @click="submitEval"
+          >
+            提交评估
+          </n-button>
+        </n-space>
+      </template>
+    </n-modal>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import {
   NAlert,
   NButton,
@@ -93,13 +217,20 @@ import {
   NGi,
   NGrid,
   NIcon,
+  NInput,
+  NInputNumber,
+  NModal,
   NPageHeader,
+  NSpace,
   NTag,
 } from 'naive-ui'
 import { RefreshOutline } from '@vicons/ionicons5'
 import { listExploreRuns, type ExploreRun } from '@/api/explore'
 import { getCalibration, type Calibration, type CalibrationEntry } from '@/api/pipeline'
 import { getReviewPending, type ReviewPending } from '@/api/review'
+import { runTerminalEval, type TerminalEvalRequest, type TerminalEvalResponse } from '@/api/research'
+import { ApiError } from '@/api/client'
+import { useParamLock } from '@/composables/useParamLock'
 
 // F8：研究闭环总览。
 //
@@ -220,6 +351,172 @@ const cards = computed<TodoCard[]>(() => [
   },
 ])
 
+// ── 终局 holdout 评估（每 run 一次；提交过就不再允许重试） ──
+//
+// 结果按 run_id 缓存在组件内：本次会话里提交过（成功或失败）就不再让按钮可点 ——
+// 上游对同一 run 的第二次提交恒 409，与其让用户点了再吃一个冲突，
+// 不如把「已评估 / 已提交（失败）」直接写在行里。
+const { profile: lockProfile } = useParamLock()
+
+type EvalOutcome = TerminalEvalResponse | { error: string }
+
+const evalResults = ref<Record<string, EvalOutcome>>({})
+const evalOpen = ref(false)
+const evalTarget = ref<ExploreRun | null>(null)
+const evalSubmitting = ref(false)
+const evalError = ref('')
+const evalCapital = ref<number | null>(null)
+const evalForm = reactive({
+  strategy: '',
+  stockPool: '',
+  startDate: '',
+  endDate: '',
+  protocolRef: '',
+  hypothesis: '',
+})
+
+/** 失败只以 `{ error }` 存放（成功响应必有 status），据此区分两种结果。 */
+function isEvalFailure(o: EvalOutcome): o is { error: string } {
+  return !('status' in o)
+}
+
+/** 502 的 body 仍是 JSON：真正的失败原因在 body.error，优先于网关模板文案。 */
+function evalErrorText(err: unknown): string {
+  if (err instanceof ApiError) {
+    const bodyError = err.body?.error
+    if (typeof bodyError === 'string' && bodyError.trim()) return bodyError
+  }
+  return msgOf(err)
+}
+
+function fmtNum(v: number): string {
+  return Number.isFinite(v) ? v.toFixed(2) : '—'
+}
+
+function fmtPct(v: number): string {
+  return Number.isFinite(v) ? `${(v * 100).toFixed(2)}%` : '—'
+}
+
+/** 结果摘要：指标缺席说「未返回」，不补 0。 */
+function evalSummaryText(res: TerminalEvalResponse): string {
+  const trials = `试验 ${res.search_trials?.before ?? '—'}→${res.search_trials?.after ?? '—'}`
+  const m = res.metrics
+  if (!m) return `指标未返回 · ${trials}`
+  return `Sharpe ${fmtNum(m.sharpe_ratio)} · 总收益 ${fmtPct(m.total_return)} · 成交 ${m.total_trades} · ${trials}`
+}
+
+interface EvalCell {
+  /** 只有 completed + admitted 才开放（上游只收这两种前提） */
+  available: boolean
+  /** 不可用原因（渲染为 title） */
+  why: string
+  buttonLabel: string
+  resultTag: 'success' | 'error' | ''
+  resultLabel: string
+  resultText: string
+}
+
+const evalCells = computed<Record<string, EvalCell>>(() => {
+  const out: Record<string, EvalCell> = {}
+  for (const r of runs.value) {
+    if (r.status !== 'completed') {
+      out[r.run_id] = {
+        available: false,
+        why: '只有已完成的 run 才能做终局评估',
+        buttonLabel: '',
+        resultTag: '',
+        resultLabel: '',
+        resultText: '',
+      }
+      continue
+    }
+    if (!r.admitted) {
+      out[r.run_id] = {
+        available: false,
+        why: '终局评估只对委员会已采纳的候选开放',
+        buttonLabel: '',
+        resultTag: '',
+        resultLabel: '',
+        resultText: '',
+      }
+      continue
+    }
+    const res = evalResults.value[r.run_id]
+    out[r.run_id] = {
+      available: true,
+      why: '',
+      buttonLabel: res ? (isEvalFailure(res) ? '已提交（失败）' : '已评估') : '终局评估',
+      resultTag: res ? (isEvalFailure(res) ? 'error' : 'success') : '',
+      resultLabel: res ? (isEvalFailure(res) ? '失败' : '成功') : '',
+      resultText: res ? (isEvalFailure(res) ? res.error : evalSummaryText(res)) : '',
+    }
+  }
+  return out
+})
+
+/** 票池按逗号拆分：trim 后丢空串，不许把 ", ," 变成空代码。 */
+const evalStockPool = computed(() => {
+  return evalForm.stockPool.split(',').map((s) => s.trim()).filter(Boolean)
+})
+
+/** 本地能查出来的事不丢给后端：三键锁 + 必填项齐了才允许提交。 */
+const canSubmitEval = computed(() => {
+  if (!lockProfile.value) return false
+  if (!evalForm.strategy.trim()) return false
+  if (!evalStockPool.value.length) return false
+  if (!evalForm.startDate.trim() || !evalForm.endDate.trim()) return false
+  return typeof evalCapital.value === 'number' && evalCapital.value > 0
+})
+
+function openEval(r: ExploreRun) {
+  evalTarget.value = r
+  evalError.value = ''
+  evalCapital.value = null
+  evalForm.strategy = ''
+  evalForm.stockPool = ''
+  evalForm.startDate = ''
+  evalForm.endDate = ''
+  evalForm.protocolRef = ''
+  evalForm.hypothesis = ''
+  evalOpen.value = true
+}
+
+async function submitEval() {
+  const target = evalTarget.value
+  const lock = lockProfile.value
+  const capital = evalCapital.value
+  if (!target || !lock || !canSubmitEval.value || capital === null) return
+
+  evalSubmitting.value = true
+  evalError.value = ''
+  const req: TerminalEvalRequest = {
+    run_id: target.run_id,
+    strategy: evalForm.strategy.trim(),
+    stock_pool: evalStockPool.value,
+    start_date: evalForm.startDate.trim(),
+    end_date: evalForm.endDate.trim(),
+    initial_capital: capital,
+    locked_params: lock.params,
+  }
+  const protocolRef = evalForm.protocolRef.trim()
+  if (protocolRef) req.protocol_ref = protocolRef
+  const hypothesis = evalForm.hypothesis.trim()
+  if (hypothesis) req.hypothesis = hypothesis
+
+  try {
+    const res = await runTerminalEval(req)
+    evalResults.value = { ...evalResults.value, [target.run_id]: res }
+    evalOpen.value = false
+  } catch (e) {
+    // 失败也是这次提交的结论：写进行里并禁用按钮，避免用户以为可以重试（上游会 409）
+    const text = evalErrorText(e)
+    evalError.value = text
+    evalResults.value = { ...evalResults.value, [target.run_id]: { error: text } }
+  } finally {
+    evalSubmitting.value = false
+  }
+}
+
 async function refetch() {
   loading.value = true
   runsError.value = ''
@@ -302,4 +599,18 @@ onMounted(refetch)
 .runs-table th { color: var(--q-text3); font-weight: 600; }
 
 .cell-ellipsis { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.eval-na { color: var(--q-text3); }
+
+.eval-cell { display: flex; flex-direction: column; gap: 4px; min-width: 160px; }
+
+.eval-result { display: flex; flex-direction: column; gap: 4px; }
+
+.eval-result-text { font-size: 11px; color: var(--q-text3); }
+
+.eval-field { display: flex; flex-direction: column; gap: 4px; }
+
+.eval-label { font-size: 12px; color: var(--q-text3); }
+
+.eval-lock { font-size: 12px; color: var(--q-text); }
 </style>

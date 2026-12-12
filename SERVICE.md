@@ -23,8 +23,8 @@ truth:
   tasks: docs/TASKS.md
 
 status: evergreen
-last-verified: 2026-11-12
-verified-by: 2026-11-12 `UI-RUNBOOK-GAP` 收口：`truth.runbook` 由 `null` 改为 `docs/runbook.md`，§6 的 runbook 指引同步指向该文件（本轮无并发会话改本卡片，故直接订正）。此前：2026-11-11 实读 README / AGENTS / ARCHITECTURE / api-schema / db-schema / dataflow / Dockerfile / deploy/nginx-spa.conf；端口与端点数量未写入
+last-verified: 2026-12-12
+verified-by: 2026-12-12 按 13 仓口径复核：实读本卡正文，机器校验 frontmatter / truth 路径 / 仓名 / 边互认 / requires 与工作区 go.mod；仅把 core 探针表述改为 canonical `/healthz`，其余无漂移；端口与端点数量未写入。此前 2026-11-12 由 `UI-RUNBOOK-GAP` 收口补入 `docs/runbook.md`
 ---
 
 # 服务卡：tellurion-ui
@@ -68,7 +68,7 @@ verified-by: 2026-11-12 `UI-RUNBOOK-GAP` 收口：`truth.runbook` 由 `null` 改
 ## 4. 运行时身份
 
 - **常驻进程**：无业务进程；构建产物是静态文件，由 nginx 托管并对 `/api` 做反代。
-- **存活/就绪语义**：本仓**不自带探针**；它的可用性等于「静态资源可加载 + core 的 `/api` 可用」。不要把 core 的 `/health` / `/readyz` 当成本仓探针。
+- **存活/就绪语义**：本仓**不自带探针**；它的可用性等于「静态资源可加载 + core 的 `/api` 可用」。不要把 core 的 `/healthz` / `/readyz` 当成本仓探针。
 - **部署真相**：`Dockerfile`、`deploy/nginx-spa.conf`。
 - **端口**：不在此卡；见上述部署真相。
 

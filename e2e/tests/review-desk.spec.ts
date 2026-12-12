@@ -345,7 +345,9 @@ test.describe('B-03 实验日志与采纳台账', () => {
     await expect(row).toContainText('平台宽 4 期、因果链完整')
     await expect(row).toContainText('62.0%')
     await expect(row).toContainText('主样本')
-    await expect(page.getByTestId(`ledger-outcome-${proposalId}`)).toHaveText('待回填')
+    // 待回填形态自 f84ca58 起是「待复盘 / 待回填」标签 + 回填按钮，
+    // 断言只钉语义标签，不钉单元格全部文本（按钮文案也是文本）。
+    await expect(page.getByTestId(`ledger-outcome-${proposalId}`)).toContainText('待回填')
     await expect(page.getByTestId(`ledger-trace-${proposalId}`)).toHaveText('seq 3 · 实验 exp:990001')
 
     // 回溯：深链回到候选审阅，且不新增路由

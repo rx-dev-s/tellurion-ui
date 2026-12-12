@@ -1,6 +1,6 @@
-# UI 重做任务台账（TASKS · 草案）
+# UI 重做任务台账（TASKS · 已收口）
 
-> **状态**: 草案 — 待主任确认后把开放项 ID 登记进主台账 [`../../TASKS.md`](../../TASKS.md) §一（子台账只列 ID、不搬正文）。本仓规则「没有单号别开工」。
+> **状态**: **已收口（2026-12-12 登记）** — 17 条任务全部 ✅、无开放项；已按 D13 主/子台账分工在主台账 [`../../TASKS.md`](../../TASKS.md) §一末尾登记为「子台账 2」（只登记 ID 范围、不搬正文）。本仓规则「没有单号别开工」。
 > **格式**: 六字段（① 目标 ② 上下文 ③ 要求 ④ 约束与非目标 ⑤ 验收 ⑥ 边界），沿用 `AGENTS.md` §8.5 与 `../stitch_quantlab_ux_redesign/TASKS.md` 的断言化写法。
 > **ID**: `UI-REDESIGN-*`（沿用主台账 `UI-<主题>-<细节>` 习惯，避开已归档的 A-/B-/G-/V- 与 `UI-V2-*`）。
 > **不双写**: 本文件不复制进 core / agent / data 仓台账；后端缺口（G1/G5、策略资产读面、orchestration 反代）在对应仓立单。
@@ -14,7 +14,7 @@
 | 🟡 部分 | 主体可做，个别能力未接线 → 该处画「能力未接线」空态 |
 | 🔴 缺前置 | 依赖后端补能力或补反代 → 挂起 |
 
-## 本轮执行进度（2026-12-10）
+## 本轮执行进度（2026-12-10 施工；2026-12-12 复核）
 
 | 任务 | 状态 | 证据 |
 |---|---|---|
@@ -22,7 +22,7 @@
 | `READING-SEMANTICS` | ✅ | `format.ts:readingState` + `components/common/{ReadingValue,StatusBadge,NotEvaluated}.vue`（16 例）；破坏验证：`null` 当 0 ⇒ 3 例红、`not_evaluated` 画成通过 ⇒ 3 例红 |
 | `GAP-SURFACES` | ✅ | 组件 + 文案矩阵落 `constants/notWired.ts` 与 `03-patterns.md §P10.1`（5 例，含承诺性措辞 grep）；**消费点已挂并核实**：core 只注册 `GET /api/strategies` 与 `GET /api/strategies/{id}`，`POST /api/strategies` 与 promote 无路由 ⇒ 策略保存（`builder-save-not-wired`）、放行（`promote-not-wired`）、采纳入库（`adopt-not-wired`）三处均为「未接线」空态、0 个可点提交按钮 |
 | `DOC-ALIGN` | ✅ | `docs/design/pages/*.md` 六篇加「已被取代」提示；`docs/design/index.md` 目录同步；两个文档守卫通过 |
-| `RESEARCH-EXPLORE` | 🔶 | 观察循环改走订阅层（页面不再自管 `setInterval`）；新增 `?run=` 深链 + `localStorage.ql.lastRunId` 回退（`utils/exploreRunLink.ts`，5 例）；三栏布局与四干预为既有实现，本轮复核未改 |
+| `RESEARCH-EXPLORE` | ✅ | 观察循环改走订阅层（页面不再自管 `setInterval`）；新增 `?run=` 深链 + `localStorage.ql.lastRunId` 回退（`utils/exploreRunLink.ts`，5 例）；三栏布局与四干预为既有实现，本轮复核未改。2026-12-12 复核：`web/src/pages/Explore.vue` 只经 `api/subscription.ts` 拉数、无自管计时器 |
 | `RESEARCH-REVIEW` | ✅ | 候选三要素 / 前端近似标注 / 409 语义化 / 400 原文为既有实现；新增拍板三态（搁置不写台账、否决二次确认后才写 `adopted=false`）与入库终点 `NotWired`（4 例）；破坏验证：去掉否决二次确认 ⇒ 1 例红、`null` 当 false ⇒ 1 例红 |
 | `BACKTEST` | ✅ | 两栏布局（左参数+历史 / 右作业条+报告）；DB 作业缺指标不再 `?? 0`（store 保持 `null`，历史/控制台/详细指标写「未读取」）；异步 503 从 body 取回 `ORCHESTRATION_URL` 原文；导出只有 HTML、能力词守卫（8 例）；破坏验证：store 回填 0 ⇒ 红、去掉 503 原文 ⇒ 红、缺失也画成数值徽标 ⇒ 红、`invalid` 当成功 ⇒ 2 例红 |
 | `BACKTEST-COMPARE-WF` | ✅ | 对比表逐行给出相对第一列（基准）的带符号差值（百分比类用 pp）；`invalid` 排除说明明确「不进入差异表、不参与差值」并置于表后；走向/批量的「未定义 + 原因」与隔离带必填为既有实现复检；新增对比 3 例；破坏验证：差值去负号 ⇒ 红、隐藏排除说明 ⇒ 红 |
@@ -37,7 +37,7 @@
 
 | `E2E-VISUAL` | ✅ | 真栈（`tellurion-next` 隔离栈 + 专用库）复跑全部 **31 spec / 240 例**：**238 passed + 2 skipped（= 历史遗留的 2 条 conditional skip，未新增）**；视觉基线 14 张按重做后渲染重录，连跑 **5 次一致**；spec 修复 6 处（见该任务施工记录），其中 3 条恒真断言改成真断言 |
 
-**全部任务收口**（P0–P3 共 17 条）；未提交（commit 需用户批准）。
+**全部任务收口**（P0–P3 共 17 条）；代码与台账均已提交（代码 `852f3c3` / `be63640` / `3e4620a` / `42ff27d`，台账 `23e6f80`）。本行状态于 2026-12-12 复核订正。
 
 ---
 
@@ -70,7 +70,7 @@
 - **⑤ 验收**：每态一条用例；破坏验证两条（`null`→`0`、`not_evaluated`→`pass`）各红至少一例；还原后复绿。
 - **⑥ 边界**：`web/src/components/common/**`（新增）、`web/src/utils/format.ts`、各消费组件的引用点。
 
-### UI-REDESIGN-GAP-SURFACES · 「能力未接线」空态与文案矩阵 🔶 🟢
+### UI-REDESIGN-GAP-SURFACES · 「能力未接线」空态与文案矩阵 ✅ 🟢
 
 - **① 目标**：后端有但浏览器拿不到的能力，在 UI 上有一处统一、诚实、可复用的表达。
 - **② 上下文**：inventory §3 / §6：orchestration / strategy / risk / analytics / broker 不可达；`POST /api/strategies` 与 promote 无路由；G1/G5 缺端点；explore SSE 未接。
@@ -92,7 +92,7 @@
 
 ## P1 · 研究主线与控制台
 
-### UI-REDESIGN-RESEARCH-EXPLORE · 探索观察重画 🔶 🟢
+### UI-REDESIGN-RESEARCH-EXPLORE · 探索观察重画 ✅ 🟢
 
 - **① 目标**：给方向 30 秒、深挖回放按需，四干预处处可达。
 - **② 上下文**：设计见 [`pages/research.md`](pages/research.md)；`api/explore.ts` 已有 start/status/stop/steer/ask/mark；`orderAttemptsBySeq`、`assessedProbability`、`weakestDimension` 口径已定。
@@ -101,7 +101,7 @@
 - **⑤ 验收**：`pages/research.md` §7 的 9 条判据；破坏验证：steer 409 改为重试 ⇒ 红。
 - **⑥ 边界**：`pages/Explore.vue`、`components/review/InterventionBar.vue`、`components/validation/VerdictPanel.vue`、`api/explore.ts`（仅补类型，不改语义）。
 
-### UI-REDESIGN-RESEARCH-REVIEW · 审阅台重画（候选 / 校准 / 实验日志） ⬜ 🟢
+### UI-REDESIGN-RESEARCH-REVIEW · 审阅台重画（候选 / 校准 / 实验日志） ✅ 🟢
 
 - **① 目标**：5 分钟内不点进详情就能判断值不值得深挖，并能拍板。
 - **② 上下文**：`pages/ReviewDesk.vue` 已有三 tab（`review` / `calibration` / `ledger`）与 `?tab=` / `?run=`；`api/pipeline.ts` 的 adoption（幂等键、必填 `claimed_confidence`）与 calibration 形状已定。
@@ -132,7 +132,7 @@
 
 ## P2 · 仪器房与系统面
 
-### UI-REDESIGN-BACKTEST · 回测引擎与报告区 ⬜ 🟢
+### UI-REDESIGN-BACKTEST · 回测引擎与报告区 ✅ 🟢
 
 - **① 目标**：从提交到报告全程状态可辨、血缘可查、读数不撒谎。
 - **② 上下文**：设计见 [`pages/backtest.md`](pages/backtest.md)；已有 `BacktestForm/Progress/History`、`MetricsCards`、`EquityChart`、`TradeTable`、`DetailMetrics`、`ProvenancePanel`、`DatasetSnapshotPanel`、`MonitorPanel`、`ParamLockPanel`。
@@ -141,7 +141,7 @@
 - **⑤ 验收**：`pages/backtest.md` §7 七条；破坏验证：`invalid` 归入成功 ⇒ 红。
 - **⑥ 边界**：`pages/BacktestEngine.vue`、`components/backtest/**`。
 
-### UI-REDESIGN-BACKTEST-COMPARE-WF · 对比与走向批量 ⬜ 🟢
+### UI-REDESIGN-BACKTEST-COMPARE-WF · 对比与走向批量 ✅ 🟢
 
 - **① 目标**：差异一眼可见；`invalid` 不冒充结论；未定义指标写「未定义」。
 - **② 上下文**：`pages/BacktestCompare.vue`（`?ids=`）、`pages/WalkForwardBatch.vue`；未定义指标与泄漏控制/锁定参数能力已收口。
@@ -150,7 +150,7 @@
 - **⑤ 验收**：用例断排除说明与差值不含 `invalid`；用例断「未定义」不被 0 替代。
 - **⑥ 边界**：`pages/BacktestCompare.vue`、`pages/WalkForwardBatch.vue`。
 
-### UI-REDESIGN-STRATEGY · 策略库三视图 ⬜ 🟡
+### UI-REDESIGN-STRATEGY · 策略库三视图 ✅ 🟡
 
 - **① 目标**：只读库可读、编辑器可用、AI 提案可看；写不进去就直说。
 - **② 上下文**：设计见 [`pages/strategy.md`](pages/strategy.md)；core 策略路由只读（`handlers_strategy.go:20-34`）；`POST /api/strategies` 与 promote 无路由；`PromoteGate.vue`、`ChampionBaselinePanel.vue` 已存在。
@@ -159,7 +159,7 @@
 - **⑤ 验收**：`pages/strategy.md` §7 六条；破坏验证：未接线渲染成失败 toast ⇒ 红。
 - **⑥ 边界**：`pages/StrategyHub.vue`、`StrategyLab.vue`、`StrategyBuilder.vue`、`Copilot.vue`、`components/copilot/PromoteGate.vue`、`components/strategy/ChampionBaselinePanel.vue`。
 
-### UI-REDESIGN-FACTORS · 因子证据只读历史 ⬜ 🟢
+### UI-REDESIGN-FACTORS · 因子证据只读历史 ✅ 🟢
 
 - **① 目标**：退役说明 + 只读历史，不复活写面。
 - **② 上下文**：`UI-B05-FACTOR-HISTORY-READONLY` 已收口（`pages/FactorCitation.vue` + `api/factorAnalytics.ts`）。
@@ -168,7 +168,7 @@
 - **⑤ 验收**：现有 `FactorCitation.test.ts` / `factorAnalytics.test.ts` 全绿 + 新增布局用例。
 - **⑥ 边界**：`pages/FactorCitation.vue`、`api/factorAnalytics.ts`。
 
-### UI-REDESIGN-DATA · 数据管理作业控制台 ⬜ 🟢
+### UI-REDESIGN-DATA · 数据管理作业控制台 ✅ 🟢
 
 - **① 目标**：可筛可续的队列 + 排程管理 + 真实读数。
 - **② 上下文**：设计见 [`pages/data.md`](pages/data.md)；`JobQueuePanel` / `SchedulePanel` / `SyncReadoutPanel` / `DataSourcePanel` / `DataImportForm` / `DataQualityPanel` 已存在；SSE 为全站唯一腿。
@@ -177,7 +177,7 @@
 - **⑤ 验收**：`pages/data.md` §7 七条；破坏验证：把 `null` 当 0 ⇒ 红。
 - **⑥ 边界**：`pages/DataSync.vue`、`components/sync/**`、`stores/sync.ts`。
 
-### UI-REDESIGN-SCREENER · 选股与市场 ⬜ 🟢
+### UI-REDESIGN-SCREENER · 选股与市场 ✅ 🟢
 
 - **① 目标**：筛选 → 看行情 → 跳回测；票池读数不撒谎。
 - **② 上下文**：`pages/Screener.vue` 已消费 `/api/screen`、`/api/ohlcv/{symbol}`、`/api/market/index`、`/api/stocks/count`。
@@ -186,7 +186,7 @@
 - **⑤ 验收**：用例断 `null` 不画 0；用例断预填跳转参数正确。
 - **⑥ 边界**：`pages/Screener.vue`、`api/market.ts`。
 
-### UI-REDESIGN-OPS · 纸交易 / 告警 / 合规 / 系统管理 / 登录 ⬜ 🟢
+### UI-REDESIGN-OPS · 纸交易 / 告警 / 合规 / 系统管理 / 登录 ✅ 🟢
 
 - **① 目标**：四个系统面各自可用且诚实；登录按鉴权三态引导。
 - **② 上下文**：设计见 [`pages/ops.md`](pages/ops.md)；`ManualOrderPanel` / `RiskChainPanel` / `EmergencyFlatten` 已存在；`risk_chain` 口径由 `UI-V2-EXECUTION-RISK-CHAIN` 收口。
@@ -259,4 +259,5 @@
 | 日期 | 变更 |
 |---|---|
 | 2026-12-10 | 初版：P0–P3 共 17 条六字段任务 + 8 条挂起项；未登记进主台账 |
-| 2026-12-10 | P0–P3 全部收口：`A11Y-KEYBOARD`（R 接入 10 页 + 焦点返回 + reduced-motion）、`E2E-VISUAL`（31 spec / 240 例 = 238 passed + 2 历史 skip；14 张基线重录并连跑 5 次一致）。未提交 |
+| 2026-12-10 | P0–P3 全部收口：`A11Y-KEYBOARD`（R 接入 10 页 + 焦点返回 + reduced-motion）、`E2E-VISUAL`（31 spec / 240 例 = 238 passed + 2 历史 skip；14 张基线重录并连跑 5 次一致）。代码与台账已提交（代码 `852f3c3` / `be63640` / `3e4620a` / `42ff27d`，台账 `23e6f80`） |
+| 2026-12-12 | 状态复核：17 条全部 ✅（`RESEARCH-EXPLORE` 由 🔶 订正为 ✅），标题/进度表与正文六字段标题的完成标记对齐；登记为主台账 §一「子台账 2」 |

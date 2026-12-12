@@ -54,6 +54,7 @@
           <n-text depth="3" class="line" data-testid="ledger-method">
             聚合数按台账条目现算（非静默估算）；holdout 条目单独标注，不计入主样本命中率。
             「待复盘 / 待回填」= 已裁决但结果未知（outcome_hit 为 null）：先复盘，再回填命中 / 未命中。
+            采纳只记账，不等于已进入策略库——入库/发版需在策略资产服务另行登记，这里没有"一键入库"按钮。
           </n-text>
 
           <div v-if="resolveError" class="block" data-testid="ledger-resolve-error">

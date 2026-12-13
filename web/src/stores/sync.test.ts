@@ -56,34 +56,19 @@ const makeSchedule = (over: Partial<SyncSchedule> = {}): SyncSchedule => ({
   ...over,
 })
 
-class FakeEventSource {
-  static instances: FakeEventSource[] = []
-  url: string
-  closed = false
-  onopen: (() => void) | null = null
-  onerror: (() => void) | null = null
-  constructor(url: string) {
-    this.url = url
-    FakeEventSource.instances.push(this)
-  }
-  addEventListener() {}
-  close() {
-    this.closed = true
-  }
-}
-
-// 顶层 setup：Pinia 实例、mock 计数器、EventSource 记录都必须逐用例重置。
-// 放在某个 describe 内部会漏 —— 排程那几组用例曾因此看到 5 次 listSyncSchedules
-// 调用和上一条用例留下的 workerStats，把"编排错"和"用例互串"混成一锅。
+// 顶层 setup：Pinia 实例与 mock 计数器都必须逐用例重置。放在某个 describe 内部
+// 会漏 —— 排程那几组用例曾因此看到 5 次 listSyncSchedules 调用和上一条用例留下的
+// workerStats，把"编排错"和"用例互串"混成一锅。
 beforeEach(() => {
   setActivePinia(createPinia())
   vi.clearAllMocks()
-  FakeEventSource.instances = []
-  vi.stubGlobal('EventSource', FakeEventSource)
+  // 进度轮询会立刻回读一次：清掉上一条用例留下的实现，免得跨用例串数据。
+  api.getSyncJob.mockReset()
 })
 
 afterEach(() => {
-  vi.unstubAllGlobals()
+  // 进度轮询是 setInterval，用例结束必须停掉，否则计时器会跨用例串。
+  useSyncStore().unwatchJob()
 })
 
 describe('sync store', () => {
@@ -326,7 +311,7 @@ describe('排程变更动作的编排（断言 2）', () => {
 })
 
 describe('runScheduleNow（断言 2 的可证伪腿）', () => {
-  it('返回 job_id，把那条新作业 upsert 进队列，并只开一条作业进度 SSE 腿', async () => {
+  it('返回 job_id，把那条新作业 upsert 进队列，并只盯这一条进度', async () => {
     api.runSyncScheduleNow.mockResolvedValue({ message: 'schedule triggered', job_id: 'scheduled-7', status: 'pending' })
     api.getSyncJob.mockResolvedValue(makeJob({ id: 'scheduled-7', status: 'pending' }))
     const store = useSyncStore()
@@ -334,8 +319,8 @@ describe('runScheduleNow（断言 2 的可证伪腿）', () => {
     expect(id).toBe('scheduled-7')
     expect(api.getSyncJob).toHaveBeenCalledWith('scheduled-7')
     expect(store.jobs.map((j) => j.id)).toEqual(['scheduled-7'])
-    // 全站唯一 SSE 腿：排程区不得另开通道（A-08 断言 4）。
-    expect(FakeEventSource.instances.map((e) => e.url)).toEqual(['/api/sync/jobs/scheduled-7/progress'])
+    // 进度腿走带鉴权的轮询：排程区不得另开通道（A-08 断言 4）。
+    expect(store.watchedJobId).toBe('scheduled-7')
   })
 
   it('不重读整张列表 —— 否则用户看到的队列会从 50 行缩回默认页（2026-10-14 浏览器实测抓到的形状）', async () => {
@@ -376,7 +361,7 @@ describe('cancel / retry 也不冲掉列表（与 run-now 同一条口径）', (
     expect(store.jobs[0].status).toBe('cancelled')
   })
 
-  it('retry 之后同样只回读，并且仍只开那条唯一的进度流', async () => {
+  it('retry 之后同样只回读，并且仍只盯那条唯一的进度', async () => {
     api.listSyncJobs.mockResolvedValue({ jobs: [makeJob({ id: 'b', status: 'failed' })], count: 1 })
     const store = useSyncStore()
     await store.fetchSyncJobs(undefined, 50)
@@ -388,7 +373,7 @@ describe('cancel / retry 也不冲掉列表（与 run-now 同一条口径）', (
 
     expect(api.listSyncJobs).not.toHaveBeenCalled()
     expect(store.jobs[0].status).toBe('pending')
-    expect(FakeEventSource.instances.map((e) => e.url)).toEqual(['/api/sync/jobs/b/progress'])
+    expect(store.watchedJobId).toBe('b')
   })
 
   it('回读失败不吞掉动作本身：取消成功了就报成功，行状态维持后端最后给的样子', async () => {

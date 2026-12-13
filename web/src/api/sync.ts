@@ -55,12 +55,9 @@ export async function retrySyncJob(jobId: string): Promise<SyncJob> {
   return api.post<SyncJob>(`/api/sync/jobs/${encodeURIComponent(jobId)}/retry`)
 }
 
-// SSE progress stream for one job — EventSource is constructed by the sync
-// store (needs the raw URL); this builder keeps the endpoint contract in the
-// API layer.
-export function syncJobProgressStreamPath(jobId: string): string {
-  return `/api/sync/jobs/${encodeURIComponent(jobId)}/progress`
-}
+// 单作业进度：store 用带鉴权的轮询（GET /api/sync/jobs/:id）读取，
+// 不再拼 EventSource 的 /progress 路径 —— 原生 EventSource 不能带
+// Authorization 头，JWT 部署下必然 401。
 
 // ---------------------------------------------------------------------------
 // Schedules (A-08 断言 2) — seven legs, all served by the data service and

@@ -43,7 +43,7 @@ verified-by: 2026-12-01 UI-V2-EXECUTION-RISK-CHAIN 订正：`POST /api/execution
   - `verdict`（`adjudicated` / `rejected` / `not_adjudicated`）与 `summary` 是 core 给的**总体结论**，UI 原样呈现且独立成条，**不得**从 `gates` 反推或折叠进明细；
   - `risk_chain` 在 `CreateOrderResponse` 里不是 required：core 未接闸门链时缺席 ⇒ 写「读不到」（不是「没有闸门」、不是「全部通过」）；`evaluated` / `not_evaluated` 的 `0` 是读数，不改成空。
   - **422 拒绝体**也带 `risk_chain`（openapi 已登记）；本仓目前只呈现 201 的那份 —— 手工单在 `CheckOrder` 层就被拒、链路拒绝今天不可达，属已知偏差（见归档「未覆盖腿」）。
-- **SSE**：本仓唯一 EventSource 是 `stores/sync.ts` 的 `/api/sync/jobs/{id}/progress` 进度流，事件名 `progress` / `complete`，payload 与 `GET /api/sync/jobs/{id}` 同形状。explore 侧无 SSE 消费（`explore.ts` 走轮询 `GET /api/explore/runs/{id}`）。
+- **同步进度**：`stores/sync.ts` 用带鉴权的轮询 `GET /api/sync/jobs/{id}`（经 api client 自动带 `Authorization`）。**不用 EventSource** —— 原生 EventSource 不能设请求头，JWT 部署下 `/api/sync/jobs/{id}/progress` 只能 401；该 SSE 端点仍由后端提供，但本仓不消费。explore 侧同样走轮询 `GET /api/explore/runs/{id}`。
 - **异步 job**：`copilot/generate`、`sensitivity`、`montecarlo` 都是"提交返回 id → 轮询 / 事件"，前端不许假设同步返回。
 - **`/api/stocks/count`（票池读数）**：`count` 含已退市且等于 `by_status` 各档之和；要在市数取 `by_status.active`，**不许**在前端拿 `count` 减退市数反推（同一概念两处真相）。
   - `by_status`：按档取读数；**票池为空时后端给 `{}`**（`count` 同时为 0），此时在市 / 退市各 0 条是读数，显示 0 而不是「未读取」。桶对象整个缺席、或 `count ≠ 0` 却缺某一档（与"各档之和 = `count`"矛盾，属契约违约）⇒ 显式空态「未读取」，前端不反推。
@@ -58,7 +58,7 @@ verified-by: 2026-12-01 UI-V2-EXECUTION-RISK-CHAIN 订正：`POST /api/execution
 | 403 | 展示"无权限"，不隐藏入口（可解释性优先） |
 | 429 | 退避重试 + 提示；**不许把 429 当成失败**（AUD-61 的教训） |
 | 5xx | 展示错误码；不自动重试写操作 |
-| 网络断 | 只影响当前请求；SSE 断线后重连拿快照 |
+| 网络断 | 只影响当前请求；进度轮询失败只把连接态置为断开，下一轮回读重新对齐 |
 
 ## 3. 幂等性与重试
 

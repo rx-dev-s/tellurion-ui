@@ -277,7 +277,7 @@ async function reload() {
   scheduleWatch()
 }
 
-/** 有活作业就骑上那条唯一的 SSE 腿（断言 4：全站只有这一处 EventSource）。 */
+/** 有活作业就盯上它的进度（带鉴权轮询；全站只有 store 这一处）。 */
 function scheduleWatch() {
   const active = store.jobs.find((job) => !isTerminalJob(job))
   if (active && store.watchedJobId !== active.id) store.watchJob(active.id)

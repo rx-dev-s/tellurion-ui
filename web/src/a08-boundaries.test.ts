@@ -44,24 +44,25 @@ function codeText(abs: string): string {
 
 const FILES = sourceFiles()
 
-describe('A-08 断言 4：推送腿只有单作业进度流那一条', () => {
+describe('A-08 断言 4：进度腿走带鉴权的轮询，不构造 EventSource', () => {
   /**
-   * fail-closed 登记集：构造 EventSource 的文件**有且只有** store 那一处。
-   * 判据是 `new EventSource(`（真的构造），不是 "EventSource" 这个词 ——
-   * 后者在注释和文档里合法出现，拿它当判据会得到一处假红 + 一处真漏。
+   * 原生 EventSource 不能设置请求头，JWT 部署下带不了 Authorization ⇒ 必然 401。
+   * 进度改用 api client 的 `getSyncJob` 轮询（自动带 token），因此全仓不应再有
+   * `new EventSource(` 的构造点。判据是真实的构造，不是 "EventSource" 这个词 ——
+   * 后者在注释里合法出现。
    */
-  const CONSTRUCTORS = ['stores/sync.ts']
-
-  it('构造点集合等于登记集，别处想开第二条腿就得先改这张表', () => {
+  it('全仓没有 EventSource 构造点', () => {
     const found = FILES.filter((p) => codeText(p).includes('new EventSource(')).map(rel)
-    expect(found).toEqual(CONSTRUCTORS)
+    expect(found).toEqual([])
   })
 
-  it('那唯一一条腿打的是单作业进度端点，不是任意一条 SSE', () => {
+  it('store 的进度腿走 getSyncJob（经 api client 自动带鉴权头）', () => {
     const store = codeText(resolve(SRC_ROOT, 'stores/sync.ts'))
-    expect(store).toMatch(/new EventSource\(\s*syncJobProgressStreamPath\(/)
+    expect(store).toMatch(/getSyncJob\(/)
+    expect(store).not.toMatch(/new EventSource\(/)
+    // 端点契约仍在 api 层：单作业读面 GET /api/sync/jobs/:id
     const api = codeText(resolve(SRC_ROOT, 'api/sync.ts'))
-    expect(api).toMatch(/\/api\/sync\/jobs\/\$\{[^}]+\}\/progress/)
+    expect(api).toMatch(/\/api\/sync\/jobs\/\$\{[^}]+\}/)
   })
 
   it('协议名不出现在任何 .vue 的用户可见文案里（屏上说的是「实时」，不是 SSE）', () => {

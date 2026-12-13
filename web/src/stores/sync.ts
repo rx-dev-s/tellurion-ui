@@ -26,7 +26,6 @@ import {
   listSyncSchedules,
   retrySyncJob,
   runSyncScheduleNow,
-  syncJobProgressStreamPath,
   toggleSyncSchedule,
   updateSyncSchedule,
 } from '@/api/sync'
@@ -78,7 +77,12 @@ export const useSyncStore = defineStore('sync', () => {
   const schedulerStats = ref<SchedulerStats | null>(null)
   const statsError = ref<string | null>(null)
 
-  let eventSource: EventSource | null = null
+  // 进度腿：带 token 的轮询（GET /api/sync/jobs/:id，经 api client 自动带
+  // Authorization）。**不用 EventSource**：浏览器原生 EventSource 不能设请求头，
+  // JWT 部署下那条 SSE 只能 401（core 的鉴权只认 Authorization header）。
+  let progressTimer: ReturnType<typeof setInterval> | null = null
+  let progressInFlight = false
+  const PROGRESS_POLL_MS = 2000
 
   // Getters
   const isDataSourceEnabled = computed(() => dataSourceStatus.value?.enabled ?? false)
@@ -156,8 +160,8 @@ export const useSyncStore = defineStore('sync', () => {
     return job
   }
 
-  // Upsert one job — the merge point for SSE progress events and polling.
-  // Exposed as an action so it is testable without an EventSource.
+  // Upsert one job — the merge point for progress polling.
+  // Exposed as an action so it is testable without any timer.
   function applyJobUpdate(job: SyncJob) {
     const idx = jobs.value.findIndex((j) => j.id === job.id)
     if (idx === -1) {
@@ -231,47 +235,45 @@ export const useSyncStore = defineStore('sync', () => {
     }
   }
 
-  // SSE — per-job progress stream (GET /api/sync/jobs/:id/progress). The old
-  // global /api/sync/stream never existed on any backend (ODR-062 取证 a).
-  function watchJob(jobId: string) {
-    unwatchJob()
-    if (typeof EventSource === 'undefined') return // non-browser test env
-    eventSource = new EventSource(syncJobProgressStreamPath(jobId))
-    watchedJobId.value = jobId
-    eventSource.onopen = () => {
+  // 单作业进度：经带鉴权的 GET /api/sync/jobs/:id 轮询。
+  // 原来的 EventSource 在 JWT 部署下必然 401（原生 EventSource 不能带 Authorization
+  // 头），进度永远不动。轮询走同一个 api client，与其它读面共享 token 刷新语义。
+  async function pollJobProgress(jobId: string) {
+    if (progressInFlight || watchedJobId.value !== jobId) return
+    progressInFlight = true
+    try {
+      const job = await getSyncJob(jobId)
+      if (watchedJobId.value !== jobId) return
+      // 读到了才算「进度腿在通」；读不到不冒充已连接。
       sseConnected.value = true
-    }
-    eventSource.addEventListener('progress', (event) => {
-      try {
-        applyJobUpdate(JSON.parse((event as MessageEvent).data) as SyncJob)
-      } catch (err) {
-        console.warn('Failed to parse SSE progress message:', err)
+      if (job) {
+        applyJobUpdate(job)
+        // 终态停止轮询：继续打只会空耗（限流桶是进程级共享的）。
+        if (!isJobActive(job)) unwatchJob()
       }
-    })
-    eventSource.addEventListener('complete', (event) => {
-      try {
-        applyJobUpdate(JSON.parse((event as MessageEvent).data) as SyncJob)
-      } catch {
-        // ignore malformed terminal events
-      }
-      unwatchJob()
-    })
-    eventSource.onerror = () => {
+    } catch {
+      if (watchedJobId.value !== jobId) return
       sseConnected.value = false
-      // EventSource auto-reconnects; watchedJobId stays so the UI shows
-      // which stream is being retried.
+    } finally {
+      progressInFlight = false
     }
   }
 
+  function watchJob(jobId: string) {
+    unwatchJob()
+    watchedJobId.value = jobId
+    void pollJobProgress(jobId)
+    progressTimer = setInterval(() => {
+      void pollJobProgress(jobId)
+    }, PROGRESS_POLL_MS)
+  }
+
   function unwatchJob() {
-    if (eventSource) {
-      try {
-        eventSource.close()
-      } catch {
-        // ignore close errors
-      }
-      eventSource = null
+    if (progressTimer !== null) {
+      clearInterval(progressTimer)
+      progressTimer = null
     }
+    progressInFlight = false
     watchedJobId.value = null
     sseConnected.value = false
   }
@@ -370,7 +372,7 @@ export const useSyncStore = defineStore('sync', () => {
   /**
    * run-now is the falsifiable leg: it creates the job row synchronously and
    * returns its id, so the queue — not a toast — is where the result is shown.
-   * `watchJob` then rides the same single SSE leg the jobs already use; the
+   * `watchJob` then rides the same single progress-poll leg the jobs already use; the
    * schedule area does **not** get its own stream (A-08 断言 4).
    *
    * 这里**不重读整张列表**：浏览器实测（2026-10-14）原先的做法让队列从 50 行缩回

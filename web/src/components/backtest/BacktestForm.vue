@@ -23,11 +23,11 @@
       </div>
       <div class="form-item">
         <label class="form-label">手续费率</label>
-        <n-input-number :value="commissionRate" :step="0.0001" :precision="4" size="small" @update:value="(val: number | null) => $emit('update:commissionRate', val ?? 0.0003)" />
+        <n-input-number :value="commissionRate" :step="0.0001" :precision="4" size="small" @update:value="(val: number | null) => $emit('update:commissionRate', val ?? ENGINE_DEFAULT_COMMISSION_RATE)" />
       </div>
       <div class="form-item">
         <label class="form-label">滑点率</label>
-        <n-input-number :value="slippageRate" :step="0.0001" :precision="4" size="small" @update:value="(val: number | null) => $emit('update:slippageRate', val ?? 0.0001)" />
+        <n-input-number :value="slippageRate" :step="0.0001" :precision="4" size="small" @update:value="(val: number | null) => $emit('update:slippageRate', val ?? ENGINE_DEFAULT_SLIPPAGE_RATE)" />
       </div>
       <div class="form-item form-item-btn">
         <n-button type="primary" :loading="loading" block @click="$emit('submit')">运行回测</n-button>
@@ -39,6 +39,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { NCard, NSelect, NInput, NInputNumber, NDatePicker, NButton } from 'naive-ui'
+import {
+  ENGINE_DEFAULT_COMMISSION_RATE,
+  ENGINE_DEFAULT_SLIPPAGE_RATE,
+} from '@/utils/paramLock'
 
 const props = defineProps<{
   strategy: string

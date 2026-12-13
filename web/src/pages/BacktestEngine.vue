@@ -192,6 +192,8 @@ import ParamLockPanel from '@/components/backtest/ParamLockPanel.vue'
 import { useAsyncBacktest } from '@/composables/useAsyncBacktest'
 import { useParamLock } from '@/composables/useParamLock'
 import {
+  ENGINE_DEFAULT_COMMISSION_RATE,
+  ENGINE_DEFAULT_SLIPPAGE_RATE,
   lockSummary,
   missingLockView,
   parseLockErrorMessage,
@@ -245,8 +247,11 @@ const form = reactive({
   startDate: (route.query.start as string) || '2024-01-01',
   endDate: (route.query.end as string) || '2024-06-30',
   initialCapital: 1000000,
-  commissionRate: 0.0003,
-  slippageRate: 0.0001,
+  // F5：表单默认值必须与引擎**实际生效**口径一致（未配置时滑点 0.001、
+  // 佣金 0.0003）。旧默认 0.0001 是 contracts 模拟盘的建议值，锁它必被
+  // locked_params_drift 拒绝 —— 界面看起来在描述一次可复现的运行。
+  commissionRate: ENGINE_DEFAULT_COMMISSION_RATE,
+  slippageRate: ENGINE_DEFAULT_SLIPPAGE_RATE,
 })
 
 // CR-45 (ODR-012): strategiesCache is intentionally typed `string[]`

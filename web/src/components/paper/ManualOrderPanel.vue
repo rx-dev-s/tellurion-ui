@@ -27,6 +27,13 @@
           data-testid="manual-order-symbol"
         />
       </n-form-item>
+      <n-form-item label="决策 ID" :show-feedback="false">
+        <n-input
+          v-model:value="form.decisionId"
+          placeholder="必填：32 位小写 hex"
+          data-testid="manual-order-decision-id"
+        />
+      </n-form-item>
       <n-form-item label="方向" :show-feedback="false">
         <n-select
           v-model:value="form.side"
@@ -72,7 +79,8 @@
 
     <p class="hint">
       走 <code>POST /api/execution/orders</code>（MockTrader），要求角色 trader / admin；
-      写请求不自动重试，失败原话照实显示。
+      <code>decision_id</code> 必填：它来自产出 <code>RebalanceDecision</code> 的那一处（32 位小写 hex），
+      页面不代生成（伪造的 id 会指向一条不存在的决策）。写请求不自动重试，失败原话照实显示。
     </p>
 
     <n-alert
@@ -80,9 +88,16 @@
       type="error"
       closable
       data-testid="manual-order-error"
-      @close="submitError = ''"
+      @close="submitError = null"
     >
-      {{ submitError }}
+      <div data-testid="manual-order-error-message">{{ submitError.message }}</div>
+      <div v-if="submitError.code" class="error-meta" data-testid="manual-order-error-code">
+        后端结论 <code>{{ submitError.code }}</code><template v-if="submitError.field"> · 字段
+        <code>{{ submitError.field }}</code></template>
+      </div>
+      <div v-if="submitError.hint" class="error-hint" data-testid="manual-order-error-hint">
+        {{ submitError.hint }}
+      </div>
     </n-alert>
 
     <div v-if="last" class="order-result" data-testid="manual-order-result">
@@ -93,7 +108,7 @@
         data-testid="manual-order-recovered"
       >
         这次提交没有正常受理：core 按同一个幂等键（client_order_id）找回了此前那笔订单。
-        下面展示的是**旧单**，不是新成交；确认状态后再决定是否重新下单。
+        下面展示的是<strong>旧单</strong>，不是新成交；确认状态后再决定是否重新下单。
       </n-alert>
       <p class="order-result-line">
         订单 <code>{{ last.order_id }}</code> · 状态 {{ last.status }}
@@ -117,6 +132,7 @@ import {
 } from 'naive-ui'
 import RiskChainPanel from './RiskChainPanel.vue'
 import { createOrder, type CreateOrderRequest, type CreateOrderResponse } from '@/api/execution'
+import { ApiError } from '@/api/client'
 
 /**
  * 纸面下单入口：把 `POST /api/execution/orders` 的 201（含 `risk_chain`）接到屏幕上。
@@ -141,20 +157,47 @@ const typeOptions = [
 
 const form = reactive<{
   symbol: string
+  decisionId: string
   side: CreateOrderRequest['side']
   type: NonNullable<CreateOrderRequest['type']>
   quantity: number | null
   price: number | null
 }>({
   symbol: '',
+  decisionId: '',
   side: 'long',
   type: 'market',
   quantity: null,
   price: null,
 })
 
+interface SubmitErrorView {
+  /** 后端原话（4xx 的 `error` 字段由 client 原样作为 message），不折成「请求失败」。 */
+  message: string
+  /** 后端专用错误码（如 `decision_id_required` / `risk_rejected`）。 */
+  code?: string
+  /** 该错误指向的字段（core 用 `field` 给出）。 */
+  field?: string
+  /** 只做引导，不替后端下结论。 */
+  hint?: string
+}
+
+/**
+ * 按后端 wire code 给出「下一步该做什么」。这是引导，不是结论 ——
+ * 结论仍在 `message` 里（后端原话）。不认识的 code 不猜。
+ */
+function hintForCode(code?: string): string | undefined {
+  if (code === 'decision_id_required') {
+    return '缺少决策身份：请在「决策 ID」填入产出该决策时生成的 32 位小写 hex。页面不会代生成（伪造 id 比空串更坏）。'
+  }
+  if (code === 'risk_rejected') {
+    return '这笔单被风控拒绝（422）：改参数重试没有意义，请按响应里的 rule / gate 处理后重新决策。'
+  }
+  return undefined
+}
+
 const submitting = ref(false)
-const submitError = ref('')
+const submitError = ref<SubmitErrorView | null>(null)
 const last = ref<CreateOrderResponse | null>(null)
 
 // F9：一次订单意图一个幂等键。提交失败后**复用**同一个键重试（网关幂等重放），
@@ -177,10 +220,11 @@ const canSubmit = computed(
 async function submit() {
   if (!canSubmit.value || submitting.value) return
   submitting.value = true
-  submitError.value = ''
+  submitError.value = null
   try {
     const req: CreateOrderRequest = {
       symbol: form.symbol.trim(),
+      decision_id: form.decisionId.trim(),
       side: form.side,
       type: form.type,
       quantity: form.quantity as number,
@@ -201,7 +245,18 @@ async function submit() {
     pendingSignature = ''
     emit('submitted', last.value)
   } catch (e: unknown) {
-    submitError.value = e instanceof Error ? e.message : String(e)
+    if (e instanceof ApiError) {
+      const body = e.body ?? {}
+      const code = typeof body.code === 'string' ? body.code : undefined
+      submitError.value = {
+        message: e.message,
+        code,
+        field: typeof body.field === 'string' ? body.field : undefined,
+        hint: hintForCode(code),
+      }
+    } else {
+      submitError.value = { message: e instanceof Error ? e.message : String(e) }
+    }
   } finally {
     submitting.value = false
   }
@@ -226,6 +281,16 @@ async function submit() {
   font-size: 11px;
   color: var(--q-text3);
   line-height: 1.5;
+}
+.error-meta {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--q-text3);
+}
+.error-hint {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.6;
 }
 .order-result {
   margin-top: 12px;

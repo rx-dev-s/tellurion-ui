@@ -61,7 +61,9 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
 
-        # ── SSE：同步进度用的是 EventSource（web/src/stores/sync.ts:162）──
+        # ── SSE：core 仍提供事件流端点（如 /api/sync/jobs/{id}/progress）──
+        # 前端进度已改为带鉴权的轮询（web/src/stores/sync.ts），不再用 EventSource；
+        # 这段配置保留给直接消费 SSE 的客户端，不随前端改动删除。
         # nginx 默认缓冲上游响应，SSE 事件会被攒在缓冲区里不往下发 ——
         # 前端表现是「进度条一动不动，等任务跑完才一次性跳到 100%」。
         # 三件事一起做才有效：

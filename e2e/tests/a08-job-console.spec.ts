@@ -77,7 +77,7 @@ async function mockConsoleApis(
     const req = route.request();
     const path = new URL(req.url()).pathname;
     const method = req.method();
-    // EventSource 的请求也带 Accept: text/event-stream —— 单独记，断言 4 要看的就是它
+    // 进度腿已改为带鉴权轮询；这里仅保留对流式请求的识别，用来断言「没有开推送」。
     const isStream = (req.headers()['accept'] ?? '').includes('text/event-stream');
     calls.push(`${method} ${path}${isStream ? ' (stream)' : ''}`);
 
@@ -453,15 +453,14 @@ test.describe('A-08 作业控制台', () => {
     expect(calls.filter((c) => /^GET \/api\/sync\/schedules\/\d+$/.test(c))).toEqual([]);
 
     /**
-     * 断言 4：全站唯一允许的推送是**单作业进度流**，且只开在刚被 run-now 出来的那条上。
-     * 排程区不得另起一条（既没有 /api/sync/stream，也不得有两不同的流 URL）。
+     * 断言 4：进度腿走带鉴权的轮询（`GET /api/sync/jobs/:id`），不再开推送流 ——
+     * 原生 EventSource 不能带 Authorization 头，JWT 部署下必然 401。
+     * 排程区不得另起一条（既没有 /api/sync/stream，也不得有两不同的进度 URL）。
      */
-    const streams = calls.filter((c) => c.endsWith('(stream)'));
-    expect(streams.filter((c) => c.includes('/api/sync/stream'))).toEqual([]);
-    // 恰好一条，且只开在刚 run-now 出来的那条作业上（两条不同 URL 就说明开了第二条腿）
-    expect(new Set(streams)).toEqual(
-      new Set(['GET /api/sync/jobs/scheduled-7101/progress (stream)']),
-    );
+    expect(calls.filter((c) => c.endsWith('(stream)'))).toEqual([]);
+    expect(calls.filter((c) => c.includes('/api/sync/stream'))).toEqual([]);
+    // 只盯刚 run-now 出来的那条作业（轮询至少回读一次）
+    expect(calls.filter((c) => c === 'GET /api/sync/jobs/scheduled-7101').length).toBeGreaterThan(0);
   });
 
   /**

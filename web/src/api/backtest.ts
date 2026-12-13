@@ -55,8 +55,25 @@ export function getBacktestJob(id: string): Promise<BacktestJob> {
   return api.get<BacktestJob>(`/api/backtest/${id}`)
 }
 
+/**
+ * F9：回测结果里的日期是 ISO（`2024-01-01`），而 data-service 的
+ * `GET /ohlcv/{symbol}` 只认 `YYYYMMDD`（`legacy_read.go` 的
+ * `parseCompactDateParam`）。直接透传 ISO ⇒ 400 `invalid_parameter`，
+ * 报告价格图因此空掉。这里把两种形态收敛成 `YYYYMMDD`；无法识别的值
+ * 原样透传，让后端报它自己的原因，不在前端猜一个日期。
+ */
+function toCompactDate(value: string): string {
+  const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(value)
+  if (iso) return `${iso[1]}${iso[2]}${iso[3]}`
+  return value
+}
+
 export function getOHLCV(symbol: string, start: string, end: string): Promise<OHLCVAPIResponse> {
-  return api.get(`/api/ohlcv/${symbol}?start_date=${start}&end_date=${end}`)
+  const params = new URLSearchParams({
+    start_date: toCompactDate(start),
+    end_date: toCompactDate(end),
+  })
+  return api.get(`/api/ohlcv/${encodeURIComponent(symbol)}?${params.toString()}`)
 }
 
 /**

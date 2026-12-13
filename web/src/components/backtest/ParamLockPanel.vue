@@ -59,14 +59,27 @@
           </n-button>
         </div>
       </div>
+      <div v-if="slippageOffDefault" class="lock-warn" data-testid="lock-slippage-warning">
+        引擎未另行配置时的生效滑点是 <code>{{ ENGINE_DEFAULT_SLIPPAGE_RATE }}</code>；当前草稿
+        <code>{{ draft.slippage }}</code> 与之不一致，提交会被 core 以
+        <code>locked_params_drift</code> 拒绝（错误会点名本次 run 的实际值）。若部署改过
+        <code>backtest.slippage_rate</code>，以 drift 给出的实际值为准。
+      </div>
+      <div v-if="commissionOffDefault" class="lock-warn" data-testid="lock-commission-warning">
+        引擎未另行配置时的生效佣金是 <code>{{ ENGINE_DEFAULT_COMMISSION_RATE }}</code>；当前草稿
+        <code>{{ draft.commission }}</code> 与之不一致，提交会被 core 以
+        <code>locked_params_drift</code> 拒绝（错误会点名本次 run 的实际值）。
+      </div>
       <div v-if="error" class="lock-error" data-testid="lock-missing">{{ error }}</div>
     </template>
 
     <n-text depth="3" class="lock-hint">
       锁的是「测量口径」，不是策略旋钮：core 会在执行/提交之前把它与引擎实际生效值
       逐项比对（滑点比的是撮合实际用的值，不是配置旋钮；异步腿成交口径恒为默认口径）。
-      三键必须填齐且由你显式给出 —— 页面不代填默认值。锁定值与实际不一致会被拒跑
-      （locked_params_drift），错误会点名键与两个值。
+      三键必须填齐且由你显式给出 —— 页面不代填默认值。未另行配置时引擎的生效口径是
+      滑点 {{ ENGINE_DEFAULT_SLIPPAGE_RATE }} / 佣金 {{ ENGINE_DEFAULT_COMMISSION_RATE }} /
+      成交口径 next_open（部署若改过配置，以 drift 错误里给出的实际值为准）。
+      锁定值与实际不一致会被拒跑（locked_params_drift），错误会点名键与两个值。
     </n-text>
   </n-card>
 </template>
@@ -76,7 +89,13 @@ import { computed, reactive, ref } from 'vue'
 import { NButton, NCard, NInputNumber, NSelect, NSpace, NTag, NText } from 'naive-ui'
 import type { FillTiming, LockedParams } from '@/types/api'
 import { useParamLock } from '@/composables/useParamLock'
-import { FILL_TIMING_LABELS, formatRate, missingLockKeys } from '@/utils/paramLock'
+import {
+  ENGINE_DEFAULT_COMMISSION_RATE,
+  ENGINE_DEFAULT_SLIPPAGE_RATE,
+  FILL_TIMING_LABELS,
+  formatRate,
+  missingLockKeys,
+} from '@/utils/paramLock'
 
 const paramLock = useParamLock()
 const profile = computed(() => paramLock.profile.value)
@@ -106,6 +125,14 @@ const savedAtText = computed(() => {
   const date = new Date(at)
   return Number.isNaN(date.getTime()) ? at : date.toLocaleString()
 })
+
+/** 草稿费率与引擎默认生效值不一致 ⇒ 提交必被 drift 拒绝，先在界面上说清。 */
+function offDefault(v: number | null, def: number): boolean {
+  return v !== null && Math.abs(v - def) > 1e-12
+}
+
+const slippageOffDefault = computed(() => offDefault(draft.slippage, ENGINE_DEFAULT_SLIPPAGE_RATE))
+const commissionOffDefault = computed(() => offDefault(draft.commission, ENGINE_DEFAULT_COMMISSION_RATE))
 
 function startEdit() {
   error.value = ''
@@ -165,6 +192,12 @@ function clear() {
   margin-top: 8px;
   font-size: 12px;
   color: var(--q-danger-text, var(--q-warning));
+}
+.lock-warn {
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--q-warning);
 }
 .lock-saved {
   display: block;

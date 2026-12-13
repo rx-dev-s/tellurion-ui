@@ -58,6 +58,12 @@ export interface CreateOrderRequest {
   quantity: number
   price?: number
   /**
+   * 决策身份（V3 M1 §5.3）：必填，32 位小写 hex，由产出 `RebalanceDecision`
+   * 的那一处生成一次。空串/缺失 ⇒ core 400 `decision_id_required`；
+   * 前端**不得代生成**（伪造 id 指向不存在的决策，比空串更坏）。
+   */
+  decision_id: string
+  /**
    * 订单意图幂等键（F9）：调用方生成、重试复用同一值。
    * 同一键重发 ⇒ 网关幂等重放，不产生第二笔；缺省则由通道生成（不推荐）。
    */

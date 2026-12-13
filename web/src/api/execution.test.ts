@@ -33,9 +33,14 @@ describe('execution api', () => {
     expect(api.get).toHaveBeenCalledWith('/api/execution/orders/ord%201')
   })
 
-  it('createOrder → POST /api/execution/orders 原样透传请求体', async () => {
+  it('createOrder → POST /api/execution/orders 原样透传请求体（含必填 decision_id）', async () => {
     vi.mocked(api.post).mockResolvedValue({})
-    const req = { symbol: '600000.SH', side: 'long' as const, quantity: 100 }
+    const req = {
+      symbol: '600000.SH',
+      side: 'long' as const,
+      quantity: 100,
+      decision_id: '0a1b2c3d4e5f60718293a4b5c6d7e8f9',
+    }
     await createOrder(req)
     expect(api.post).toHaveBeenCalledWith('/api/execution/orders', req)
   })

@@ -35,17 +35,6 @@ const api = vi.hoisted(() => ({
 
 vi.mock('@/api/sync', () => api)
 
-class FakeEventSource {
-  static instances: FakeEventSource[] = []
-  url: string
-  constructor(url: string) {
-    this.url = url
-    FakeEventSource.instances.push(this)
-  }
-  addEventListener() {}
-  close() {}
-}
-
 function j(over: Partial<SyncJob> = {}): SyncJob {
   return {
     id: 'job-1',
@@ -78,8 +67,8 @@ async function mountPanel(jobs: SyncJob[]) {
 beforeEach(() => {
   setActivePinia(createPinia())
   vi.clearAllMocks()
-  FakeEventSource.instances = []
-  vi.stubGlobal('EventSource', FakeEventSource)
+  // 进度轮询会立刻回读一次：清掉上一条用例留下的实现，免得跨用例串数据。
+  api.getSyncJob.mockReset()
 })
 
 describe('队列列表', () => {
@@ -212,11 +201,14 @@ describe('取消 / 重试（断言 1 的后两腿）', () => {
 
   it('取消之后回读该作业，行上显示的是后端返回的状态', async () => {
     api.cancelSyncJob.mockResolvedValue({ message: 'job cancelled', job_id: 'run' })
-    // 列表里它还在 running，动作后后端说它是 cancelled
+    // 列表里它还在 running；挂载时的进度轮询也先看到 running（否则取消按钮会提前消失）
     api.listSyncJobs.mockResolvedValue({ jobs: [j({ id: 'run', status: 'running' })], count: 1 })
-    api.getSyncJob.mockResolvedValue(j({ id: 'run', status: 'cancelled', completed_at: '2026-10-14T08:05:00Z' }))
+    api.getSyncJob.mockResolvedValue(j({ id: 'run', status: 'running' }))
     const w = mount(JobQueuePanel, mountOptions)
     await flushPromises()
+
+    // 动作之后后端说它是 cancelled —— 行上必须显示这个结论
+    api.getSyncJob.mockResolvedValue(j({ id: 'run', status: 'cancelled', completed_at: '2026-10-14T08:05:00Z' }))
     await w.find('[data-testid="queue-cancel-run"]').trigger('click')
     await flushPromises()
 
@@ -226,7 +218,7 @@ describe('取消 / 重试（断言 1 的后两腿）', () => {
     w.unmount()
   })
 
-  it('重试之后同样回读，并骑上唯一的 SSE 腿', async () => {
+  it('重试之后同样回读，并盯上那条唯一的进度', async () => {
     api.retrySyncJob.mockResolvedValue({ message: 'job queued for retry', job_id: 'fail', status: 'pending' })
     api.listSyncJobs.mockResolvedValue({ jobs: [j({ id: 'fail', status: 'failed' })], count: 1 })
     api.getSyncJob.mockResolvedValue(j({ id: 'fail', status: 'pending', retry_count: 1 }))
@@ -238,8 +230,8 @@ describe('取消 / 重试（断言 1 的后两腿）', () => {
     expect(api.retrySyncJob).toHaveBeenCalledWith('fail')
     expect(api.getSyncJob).toHaveBeenCalledWith('fail')
     expect(w.find('[data-testid="queue-status-fail"]').text()).toBe('排队中')
-    // 断言 4：唯一的进度流路径
-    expect(FakeEventSource.instances.map((e) => e.url)).toEqual(['/api/sync/jobs/fail/progress'])
+    // 断言 4：进度腿只盯这一条（带鉴权轮询，不再开 EventSource）
+    expect(w.find('[data-testid="queue-sse-disconnect"]').exists()).toBe(true)
     w.unmount()
   })
 
@@ -256,10 +248,10 @@ describe('取消 / 重试（断言 1 的后两腿）', () => {
 })
 
 describe('实时腿（A-08 断言 4 的现场）', () => {
-  it('有活作业时只开一条作业进度流，路径命中 jobs/:id/progress', async () => {
+  it('有活作业时只盯这一条作业的进度（带鉴权轮询）', async () => {
     const w = await mountPanel([j({ id: 'live', status: 'running' })])
-    expect(FakeEventSource.instances).toHaveLength(1)
-    expect(FakeEventSource.instances[0].url).toBe('/api/sync/jobs/live/progress')
+    expect(api.getSyncJob).toHaveBeenCalledWith('live')
+    expect(w.find('[data-testid="queue-sse-live"]').exists()).toBe(true)
     expect(w.find('[data-testid="queue-sse-disconnect"]').exists()).toBe(true)
     w.unmount()
   })

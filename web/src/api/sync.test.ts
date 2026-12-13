@@ -12,7 +12,6 @@ import {
   listSyncSchedules,
   retrySyncJob,
   runSyncScheduleNow,
-  syncJobProgressStreamPath,
   toggleSyncSchedule,
   updateSyncSchedule,
 } from '@/api/sync'
@@ -150,9 +149,5 @@ describe('既有作业腿不退化（A-08 断言 1 的 API 层）', () => {
       'POST /api/sync/jobs/aud49_1/cancel',
       'POST /api/sync/jobs/aud49_1/retry',
     ])
-  })
-
-  it('单作业进度流仍是全站唯一的 SSE 腿（路径不含 schedules）', () => {
-    expect(syncJobProgressStreamPath('a/b')).toBe('/api/sync/jobs/a%2Fb/progress')
   })
 })

@@ -20,6 +20,19 @@ export const LOCK_STORAGE_KEY = 'quantlab:backtest:locked_params'
 /** 锁定块的三键（顺序即报错顺序，与 core 的比对顺序一致）。 */
 export const LOCK_KEYS = ['fill_timing', 'slippage_rate', 'commission_rate'] as const
 
+/**
+ * 引擎**未另行配置**时的生效口径（`pkg/backtest` 的单一默认：
+ * `DefaultSlippageRate = fees.FixedSlippageRate = 0.001`、
+ * `DefaultCommissionRate = 0.0003`）。
+ *
+ * 只用于把回测表单的默认值与锁定区的提示摆在同一个口径上 ——
+ * **不是锁定的默认值**：锁定值仍必须由用户显式给出（见文件头）。
+ * 部署若改过 `backtest.slippage_rate` / 佣金配置，以 core `locked_params_drift`
+ * 里给出的实际值为准。
+ */
+export const ENGINE_DEFAULT_SLIPPAGE_RATE = 0.001
+export const ENGINE_DEFAULT_COMMISSION_RATE = 0.0003
+
 const FILL_TIMINGS: readonly FillTiming[] = ['next_open', 'same_close']
 
 /** 成交口径的人话；未登记的取值原样回显，不猜。 */

@@ -146,6 +146,43 @@ describe('ManualOrderPanel — 201 的 risk_chain 原样上屏', () => {
   })
 })
 
+describe('ManualOrderPanel — 决策身份（decision_id）是必填输入', () => {
+  beforeEach(() => {
+    vi.mocked(execApi.createOrder).mockReset()
+  })
+
+  it('填写后随请求发出（trim 后的值）', async () => {
+    vi.mocked(execApi.createOrder).mockResolvedValue({ ...baseOrder })
+    const w = mountPanel()
+
+    await w.find('[data-testid="manual-order-decision-id"] input').setValue('  0a1b2c3d4e5f60718293a4b5c6d7e8f9  ')
+    await fillAndSubmit(w)
+
+    expect(execApi.createOrder).toHaveBeenCalledTimes(1)
+    const req = vi.mocked(execApi.createOrder).mock.calls[0][0]
+    expect(req.decision_id).toBe('0a1b2c3d4e5f60718293a4b5c6d7e8f9')
+  })
+
+  it('缺 decision_id 被 core 400 时：显示后端原话 + code + 引导，不伪造成功态', async () => {
+    vi.mocked(execApi.createOrder).mockRejectedValue(
+      new ApiError(400, 'decision_id is required: 手工单必须引用一条已存在的决策（空串会让订单→决策的身份链断裂，fail-closed 失效）', {
+        status: 'invalid_request',
+        code: 'decision_id_required',
+        field: 'decision_id',
+      }),
+    )
+    const w = mountPanel()
+
+    await fillAndSubmit(w)
+
+    expect(w.find('[data-testid="manual-order-error-message"]').text()).toContain('decision_id is required')
+    expect(w.find('[data-testid="manual-order-error-code"]').text()).toContain('decision_id_required')
+    expect(w.find('[data-testid="manual-order-error-code"]').text()).toContain('decision_id')
+    expect(w.find('[data-testid="manual-order-error-hint"]').text()).toContain('不会代生成')
+    expect(w.find('[data-testid="manual-order-result"]').exists()).toBe(false)
+  })
+})
+
 describe('ManualOrderPanel — 同一笔订单意图复用同一个 client_order_id', () => {
   beforeEach(() => {
     vi.mocked(execApi.createOrder).mockReset()

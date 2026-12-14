@@ -1,7 +1,7 @@
 ---
 status: active
-last-verified: 2026-11-30
-verified-by: 2026-11-30 文档复核（新增 v2 目标指针 / 目标增量节与本次治理修复；仅文档复核，未重验代码现状）；此前：2026-11-13 `UI-PAGE-INVENTORY` 收口：§3.1 拆为「3.1.1 页面全集（20 个页面文件 = 17 条路由 + 3 个内嵌视图）+ 3.1.2 增量登记」，新增 `scripts/check-page-inventory.mjs` 在 CI 校验页面文件 / 路由 / 本表三方一致并检查本文件相对链接；实测 20 页面 / 17 路由 / 3 内嵌 / 4 链接全部通过。此前：2026-11-12 A-10 三页登记（合规 F17 / 系统管理 F18 / 走向与批量）：§3.1 页面清单落地，端点条数与形态按 core handlers 实测；此前：2026-11-12 台账自洽订正（`UI-LEDGER-SELF-CONSISTENCY`）：去掉上一版里「本仓台账没有未做的事」这句过期断言（本仓仍有开放项，见 `docs/TASKS.md` §一）。此前：代码-文档对齐审计（2026-11-11）：AUD-61（e2e 与结构脱节）与 AUD-63（票池读数）均已收口，`test.fixme` 归零。此前：功能边界固化（三份契约：db / api / dataflow，2026-10-20）
+last-verified: 2026-12-15
+verified-by: 2026-12-15 页面全集补登记 `/research`（`pages/ResearchOverview.vue`，F8 研究总览）：该页与路由早已在 `main`，但 §3.1.1 漏登记，`check-page-inventory.mjs` 因此从该页落地起一直红（main 的 CI run 49374195297 失败步即此守卫）；补行后实测 21 页面 / 18 路由 / 3 内嵌 / 4 链接通过。此前：2026-11-30 文档复核（新增 v2 目标指针 / 目标增量节与本次治理修复；仅文档复核，未重验代码现状）；此前：2026-11-13 `UI-PAGE-INVENTORY` 收口：§3.1 拆为「3.1.1 页面全集（20 个页面文件 = 17 条路由 + 3 个内嵌视图）+ 3.1.2 增量登记」，新增 `scripts/check-page-inventory.mjs` 在 CI 校验页面文件 / 路由 / 本表三方一致并检查本文件相对链接；实测 20 页面 / 17 路由 / 3 内嵌 / 4 链接全部通过。此前：2026-11-12 A-10 三页登记（合规 F17 / 系统管理 F18 / 走向与批量）：§3.1 页面清单落地，端点条数与形态按 core handlers 实测；此前：2026-11-12 台账自洽订正（`UI-LEDGER-SELF-CONSISTENCY`）：去掉上一版里「本仓台账没有未做的事」这句过期断言（本仓仍有开放项，见 `docs/TASKS.md` §一）。此前：代码-文档对齐审计（2026-11-11）：AUD-61（e2e 与结构脱节）与 AUD-63（票池读数）均已收口，`test.fixme` 归零。此前：功能边界固化（三份契约：db / api / dataflow，2026-10-20）
 ---
 
 # 架构 — tellurion-ui
@@ -48,7 +48,7 @@ analysis-service（:8085）→ data（:8081）/ ai（:8086）/ core 引擎
 - **§3.1.2 增量登记**（A-09 / A-10 / B-02 新增页）：只记端点条数与建模细节，
   不重复全集表。
 
-#### 3.1.1 页面全集（20 个页面文件 = 17 条路由 + 策略库内嵌 3 个视图）
+#### 3.1.1 页面全集（21 个页面文件 = 18 条路由 + 策略库内嵌 3 个视图）
 
 > 「路由」列写 `—` 的行是**不作为独立路由**的内嵌视图（挂在 `StrategyHub` 的 tab 上）。
 > `/copilot`、`/strategy-builder` 是 `/strategy-lab` 的路由别名，URL 保留但不再单列页面。
@@ -59,6 +59,7 @@ analysis-service（:8085）→ data（:8081）/ ai（:8086）/ core 引擎
 | `/login` | `pages/Login.vue` | 登录（`AppLayout` 之外，无侧栏/顶栏；open-access 栈直接放行） |
 | `/` | `pages/Dashboard.vue` | 控制台：晨间简报（三节奏首屏）、主线摘要、导航磁贴、回测历史 |
 | `/explore` | `pages/Explore.vue` | 探索观察：三栏观察（正在试什么/结果流/当前最优）+ 叫停 |
+| `/research` | `pages/ResearchOverview.vue` | 研究总览：探索 run 台账 + 统一待办（三处只读读面，读不到写「—」不写 0） |
 | `/review` | `pages/ReviewDesk.vue` | 审阅台：候选审阅（排序为前端近似，页顶标注）+ 采纳裁决 + 校准驾驶舱（第二 tab） |
 | `/evidence` | `pages/Evidence.vue` | 证据质问：`content_hash` → 原始记录（也内嵌为数字旁侧滑） |
 | `/backtest` | `pages/BacktestEngine.vue` | 回测引擎：表单、结果读数、回测历史 |

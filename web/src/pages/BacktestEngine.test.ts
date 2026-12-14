@@ -142,19 +142,17 @@ describe('BacktestEngine.vue — V-40.P2 参数锁定', () => {
     useParamLock().clear()
   })
 
-  it('没有口径档案时本地拦下，不发请求，并点名缺的三键', async () => {
+  it('没有保存档案时，页面自动对齐引擎口径并可直接运行（A：成本口径单源）', async () => {
     holder.apiRun.mockResolvedValue(makeResult())
     const wrapper = await render()
-    await runSync(wrapper)
 
-    expect(holder.apiRun).not.toHaveBeenCalled()
-    const alert = wrapper.find('[data-testid="lock-error"]')
-    expect(alert.exists()).toBe(true)
-    const detail = wrapper.find('[data-testid="lock-error-detail"]').text()
-    expect(detail).toContain('fill_timing')
-    expect(detail).toContain('slippage_rate')
-    expect(detail).toContain('commission_rate')
-    expect(detail).toContain('未发请求')
+    // onMounted 把锁定自动对齐到引擎常量（滑点/佣金不可手改）
+    expect(useParamLock().profile.value?.params).toEqual(LOCK)
+
+    await runSync(wrapper)
+    expect(holder.apiRun).toHaveBeenCalledTimes(1)
+    const req = holder.apiRun.mock.calls[0][0] as { locked_params: typeof LOCK }
+    expect(req.locked_params).toEqual(LOCK)
   })
 
   it('有档案时请求带 locked_params，结果区标明已锁定与口径版本', async () => {

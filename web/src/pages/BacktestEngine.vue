@@ -11,7 +11,6 @@
         :commission-rate="form.commissionRate"
         :slippage-rate="form.slippageRate"
         :loading="isRunning"
-        :locked="lockActive"
         :strategies="strategiesCache"
         @update:strategy="form.strategy = $event"
         @update:stock-pool="form.stockPool = $event"
@@ -205,6 +204,7 @@ import {
   type LockErrorView,
   type SavedLockProfile,
 } from '@/utils/paramLock'
+import type { LockedParams } from '@/types/api'
 
 const route = useRoute()
 const router = useRouter()
@@ -283,10 +283,7 @@ const localLockError = ref<LockErrorView | null>(null)
 // 本次运行提交时用的那一版口径（事后改档案不影响对这次运行的说明）
 const runLock = ref<SavedLockProfile | null>(null)
 
-// 锁定即唯一口径：主表单的滑点/手续费随锁定值只读，杜绝「锁了还能改、改了
-// 与锁定不一致被 drift 拒跑」这种自相矛盾的交互。要改值只能点「参数锁定」的
-// 「修改」——锁定档案是这两项的唯一真相源。
-const lockActive = computed(() => !!paramLock.profile.value)
+// A（成本口径单源）：锁定档案里的滑点/佣金恒等于引擎常量；主表单随之同步。
 watch(
   () => paramLock.profile.value,
   (p) => {
@@ -297,6 +294,25 @@ watch(
   },
   { immediate: true },
 )
+
+// 把锁定档案的滑点/佣金对齐到引擎常量（保留用户选的 fill_timing），
+// 使 locked_params 恒等于引擎实际口径 —— drift 从结构上不可能发生。
+function ensureCostCaliber() {
+  const cur = paramLock.profile.value
+  const fill = (cur?.params.fill_timing ?? 'next_open') as LockedParams['fill_timing']
+  const p = cur?.params
+  if (
+    !p ||
+    Math.abs(p.slippage_rate - ENGINE_DEFAULT_SLIPPAGE_RATE) > 1e-12 ||
+    Math.abs(p.commission_rate - ENGINE_DEFAULT_COMMISSION_RATE) > 1e-12
+  ) {
+    paramLock.save({
+      fill_timing: fill,
+      slippage_rate: ENGINE_DEFAULT_SLIPPAGE_RATE,
+      commission_rate: ENGINE_DEFAULT_COMMISSION_RATE,
+    } satisfies LockedParams)
+  }
+}
 
 /** 异步失败时 composable 只留了 code + 文案，这里还原成同一份可读结论。 */
 const asyncLockError = computed<LockErrorView | null>(() => {
@@ -458,6 +474,7 @@ async function fetchStockPrices() {
 }
 
 onMounted(async () => {
+  ensureCostCaliber()
   backtestStore.loadHistory()
   backtestStore.loadHistoryFromDB()
   try {

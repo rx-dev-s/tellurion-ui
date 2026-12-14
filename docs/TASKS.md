@@ -32,19 +32,21 @@ verified-by: 2026-12-12 F10 第 6 项：登记「子台账 2」= `docs/design/re
 
 **证据**：`tellurion:.trae/qa-e2e/bt_lock_result.png`；ODR-079 F5。
 
-#### 2026-12-14 锁定即只读（ODR-079 F5 续，修「锁了还能改」）
+#### 2026-12-14 成本口径单源（ODR-079 F5 续，A 方案）
 
 **ID**：`UI-BACKTEST-LOCK-READONLY`
 
-**问题**（用户实测反馈）：锁定存在后，主表单「滑点率 / 手续费率」仍可编辑；一旦改得与锁定不一致就被 core `locked_params_drift` 拒跑 —— 「锁定了还能改、改了报错」自相矛盾，像在戏弄用户。
+**问题**（用户实测反馈）：锁定存在后主表单「滑点率 / 手续费率」仍可编辑，改了与锁定不一致即 `locked_params_drift`；且这两个框本身是**死旋钮**（引擎不消费请求里的 `slippage_rate/commission_rate`，实际取引擎常量 0.001/0.0003）。「可改但没用 + 硬门槛」两相矛盾。
 
-**根因**：主表单滑点 / 手续费与「参数锁定」是两套字段；锁定不改变主表单可编辑性，制造了无意义的分叉。
+**根因**：成本口径存在两个概念——请求字段（可改、未接线）vs 引擎实际口径（`EffectiveCostCaliber()`，常量）；锁定闸门比的是后者。
 
-**修复**：锁定存在时 `BacktestForm` 的滑点 / 手续费置 `:disabled` 并镜像锁定值（`BacktestEngine` 用共享 `useParamLock().profile` + `watch` 同步），并显示 `form-locked-hint`「已锁定，改值请点『参数锁定』的『修改』」。改值只能走「修改」，锁定档案成为唯一真相源。
+**决策（A·单源）**：引擎常量是唯一真相源；UI 不再提供成本可编辑能力。
 
-**验收**：`vue-tsc --noEmit` 0；`vitest run` 仅既有 3 条 CI 红（palette×2 / runStatus×1）失败、其余 951 绿；Playwright（部署后）：锁存在时 `form-slippage`/`form-commission` 为 disabled、`form-locked-hint` 可见；锁 0.001 运行 202。
+**修复**：① `BacktestForm` 滑点/手续费恒 `:disabled` 只读展示；② `ParamLockPanel` 滑点/佣金输入只读、取引擎常量，用户只需选 `fill_timing`；③ `BacktestEngine.onMounted` 调 `ensureCostCaliber()`，把锁定档案的滑点/佣金**自动对齐**到引擎常量（保留 fill_timing）——`locked_params` 恒等于实际口径，**drift 从结构上不可能发生**，也无需再手填三键。
 
-**边界**：只改 `BacktestForm.vue` / `BacktestEngine.vue`；不改编排与其它字段；不改 core。
+**验收**：`vue-tsc` 0；`vitest run` 仅既有 3 条 CI 红（palette×2 / runStatus×1）、其余 952 绿；单测断言「成本输入只读且取引擎常量」「不填 fill_timing 只缺 fill_timing」「无档案时自动对齐并可直接运行」；Playwright（部署后）：无锁自动生成 `next_open/0.001/0.0003`、成本输入 disabled、运行 200/202。
+
+**边界**：只改 UI（`BacktestForm.vue` / `ParamLockPanel.vue` / `BacktestEngine.vue` + 两测试）；不改 core。真·运行时单源（core 暴露 `GET /api/backtest/cost-caliber` 供 UI 读取，替代镜像常量）登记为后续增量。
 
 ### 子台账开放项（只列 ID，正文见 [`design/stitch_quantlab_ux_redesign/TASKS.md`](design/stitch_quantlab_ux_redesign/TASKS.md)，截至 2026-11-13）
 

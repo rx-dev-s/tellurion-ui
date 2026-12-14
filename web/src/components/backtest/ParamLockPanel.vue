@@ -49,7 +49,8 @@
             :precision="6"
             :step="0.0001"
             size="small"
-            placeholder="必填（0 合法）"
+            placeholder="引擎口径"
+            :disabled="true"
             data-testid="lock-slippage"
           />
         </div>
@@ -61,7 +62,8 @@
             :precision="6"
             :step="0.0001"
             size="small"
-            placeholder="必填（0 合法）"
+            placeholder="引擎口径"
+            :disabled="true"
             data-testid="lock-commission"
           />
         </div>
@@ -116,8 +118,8 @@ const editing = ref(false)
 const error = ref('')
 const draft = reactive({
   fillTiming: null as FillTiming | null,
-  slippage: null as number | null,
-  commission: null as number | null,
+  slippage: ENGINE_DEFAULT_SLIPPAGE_RATE as number | null,
+  commission: ENGINE_DEFAULT_COMMISSION_RATE as number | null,
 })
 
 const fillTimingOptions = (Object.keys(FILL_TIMING_LABELS) as FillTiming[]).map((value) => ({
@@ -160,10 +162,11 @@ const savedCommissionOffDefault = computed(() => {
 
 function startEdit() {
   error.value = ''
+  // A（成本口径单源）：滑点/佣金恒取引擎常量（只读）；用户只需选成交口径。
   const p = profile.value?.params
   draft.fillTiming = p?.fill_timing ?? null
-  draft.slippage = p?.slippage_rate ?? null
-  draft.commission = p?.commission_rate ?? null
+  draft.slippage = ENGINE_DEFAULT_SLIPPAGE_RATE
+  draft.commission = ENGINE_DEFAULT_COMMISSION_RATE
   editing.value = true
 }
 

@@ -23,14 +23,14 @@
       </div>
       <div class="form-item">
         <label class="form-label">手续费率</label>
-        <n-input-number :value="commissionRate" :step="0.0001" :precision="4" size="small" :disabled="locked" data-testid="form-commission" @update:value="(val: number | null) => $emit('update:commissionRate', val ?? ENGINE_DEFAULT_COMMISSION_RATE)" />
+        <n-input-number :value="commissionRate" :step="0.0001" :precision="4" size="small" :disabled="true" data-testid="form-commission" />
       </div>
       <div class="form-item">
         <label class="form-label">滑点率</label>
-        <n-input-number :value="slippageRate" :step="0.0001" :precision="4" size="small" :disabled="locked" data-testid="form-slippage" @update:value="(val: number | null) => $emit('update:slippageRate', val ?? ENGINE_DEFAULT_SLIPPAGE_RATE)" />
+        <n-input-number :value="slippageRate" :step="0.0001" :precision="4" size="small" :disabled="true" data-testid="form-slippage" />
       </div>
-      <div v-if="locked" class="form-item form-item-wide form-locked-hint" data-testid="form-locked-hint">
-        已锁定口径：滑点/手续费随「参数锁定」只读。要改值请点上方「参数锁定」的「修改」，此处不允许改。
+      <div class="form-item form-item-wide form-locked-hint" data-testid="form-locked-hint">
+        成本口径由引擎 / 部署配置决定（只读）：滑点/佣金不在此调整，避免与锁定值分叉。
       </div>
       <div class="form-item form-item-btn">
         <n-button type="primary" :loading="loading" block @click="$emit('submit')">运行回测</n-button>
@@ -42,10 +42,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { NCard, NSelect, NInput, NInputNumber, NDatePicker, NButton } from 'naive-ui'
-import {
-  ENGINE_DEFAULT_COMMISSION_RATE,
-  ENGINE_DEFAULT_SLIPPAGE_RATE,
-} from '@/utils/paramLock'
 
 const props = defineProps<{
   strategy: string
@@ -56,7 +52,6 @@ const props = defineProps<{
   commissionRate: number
   slippageRate: number
   loading: boolean
-  locked: boolean
   strategies: string[]
 }>()
 

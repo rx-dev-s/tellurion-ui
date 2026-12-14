@@ -70,6 +70,10 @@ verified-by: 2026-12-12 按 13 仓口径复核：实读本卡正文，机器校�
 - **常驻进程**：无业务进程；构建产物是静态文件，由 nginx 托管并对 `/api` 做反代。
 - **存活/就绪语义**：本仓**不自带探针**；它的可用性等于「静态资源可加载 + core 的 `/api` 可用」。不要把 core 的 `/healthz` / `/readyz` 当成本仓探针。
 - **部署真相**：`Dockerfile`、`deploy/nginx-spa.conf`。
+- **追踪（X-QA-AGENTIC-OPS P3）**：出站 API 请求恒带 `traceparent` + `X-Request-ID`（无需配置）；
+  需要浏览器侧 span 时在**构建期**注入 `VITE_OTEL_EXPORTER_OTLP_ENDPOINT`（base URL 或完整 URL）
+  与可选的 `VITE_OTEL_TRACES_SAMPLER_ARG`（缺省 0.15）。collector 侧的 CORS 由 k8s-gitops 负责；
+  未配置时只传播不导出。详见 `docs/dataflow.md` §2。
 - **端口**：不在此卡；见上述部署真相。
 
 ## 5. 数据与契约归属

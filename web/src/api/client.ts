@@ -1,4 +1,5 @@
 import { API_TIMEOUT, API_RETRY_DELAY, API_MAX_RETRIES } from '@/constants/api'
+import { tracedFetch } from '@/utils/tracing'
 import {
   clearTokens,
   getAccessToken,
@@ -171,7 +172,7 @@ class ApiClient {
 
     this.refreshInFlight = (async (): Promise<RefreshOutcome> => {
       try {
-        const res = await fetch(`${this.baseURL}/api/auth/refresh`, {
+        const res = await tracedFetch(`${this.baseURL}/api/auth/refresh`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ refresh_token: refreshToken }),
@@ -252,7 +253,7 @@ class ApiClient {
     inFlightControllers.add(controller)
     try {
       const url = path.startsWith('http') ? path : `${this.baseURL}${path}`
-      const res = await fetch(url, {
+      const res = await tracedFetch(url, {
         ...init,
         signal: controller.signal,
         headers: {
@@ -373,7 +374,7 @@ class ApiClient {
     inFlightControllers.add(controller)
     try {
       const url = path.startsWith('http') ? path : `${this.baseURL}${path}`
-      const res = await fetch(url, {
+      const res = await tracedFetch(url, {
         ...init,
         signal: controller.signal,
         // 和 request() 一样注入鉴权头：这里是全站第二个、也是最后一个

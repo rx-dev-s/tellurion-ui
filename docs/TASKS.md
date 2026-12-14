@@ -57,6 +57,19 @@ verified-by: 2026-12-15 `UI-BACKTEST-LOCK-READONLY` 收口：成本口径单源�
 - **验收实测（2026-12-15，本地）**：`npm test` **91 文件 / 965 例全绿**（改前 90 / 956；原文记的 3 条 palette×2 + runStatus×1 已由 `c720f80` 修掉，本轮复跑 0 红）；`npm run typecheck` 0 error；`npm run lint` 0 error（仅既有 warning）；`npm run test:coverage` 过门（statements 74.15 / branches 66.98 / functions 73.76 / lines 75.15，门槛 63 / 49 / 59 / 64）；`npm run build` 成功；三个守卫脚本全绿。**未跑**：Playwright 端到端（本机无 core :8085 / data :8081 栈），故「无锁自动生成 `next_open/0.001/0.0003`、运行 200/202」这条留作真栈复验，不在本轮声称通过。
 - **顺带修 CI 红色前置**：`main` 的 CI（run `49374195297`）失败步是「Guard（页面全集与路由一致）」——`pages/ResearchOverview.vue`（路由 `/research`，F8 研究总览）早已在仓内但 `docs/ARCHITECTURE.md` §3.1.1 漏登记。本 PR 补登记（21 页 / 18 路由 / 3 内嵌），否则本单无法过 required checks；与成本口径无关，如实单列在此。
 
+#### 2026-12-15 浏览器侧 trace 传播 / 上报（`X-QA-AGENTIC-OPS` P3 的 ui 腿）🔶 本单
+
+**来源**：`tellurion:docs/TASKS.md` 的 `X-QA-AGENTIC-OPS` P3 验收「一次 UI → analysis → data 请求在 Tempo 是完整一条 trace，错误 span 带 `request_id`」，以及「未接：`tellurion-ui`（Vue；浏览器侧 traceparent 需 Web SDK + collector CORS，另立单）」。本单只做**本仓可验证**的两段：传播（`traceparent` + `X-Request-ID`）与可选 OTLP/HTTP 上报；collector 侧 CORS 与 8 仓升 pin 不在本仓。
+
+**改动**：
+- 新增 `web/src/utils/tracing.ts`：W3C traceparent 生成 / 解析（**未采样也注入合法 traceparent**，flags=00）、采样（`VITE_OTEL_TRACES_SAMPLER_ARG`，缺省 0.15、非法值回落、越界夹取）、OTLP/HTTP JSON 上报（`VITE_OTEL_EXPORTER_OTLP_ENDPOINT`，base URL 自动补 `/v1/traces`，与 kit 同口径）、`tracedFetch` 统一注入 `traceparent` + `X-Request-ID` 并上报 CLIENT span（属性含 `http.request_id`，5xx / 网络失败置 ERROR）。
+- `web/src/api/client.ts` 三个 fetch 出口（`request` / `download` / `refreshSession`）改走 `tracedFetch`；`web/src/env.d.ts` 登记两个新 `VITE_OTEL_*`。
+- 文档：`docs/dataflow.md` §2 增「链路追踪（trace）」+ 不变量 5；`SERVICE.md` §4 写构建期注入与 CORS 边界。
+
+**验收（本地实测，2026-12-15）**：`npm test` **93 文件 / 989 例全绿**（新增 2 文件 / 22 例）；`npm run typecheck` 0 error；`npm run lint` 0 error（仅既有 warning）；`npm run test:coverage` 过门（statements 75.03 / branches 67.84 / functions 74.78 / lines 76.08，门槛 63 / 49 / 59 / 64）；`npm run build` 成功；`node scripts/check-no-openapi.mjs` / `check-page-inventory.mjs` / `check-design-docs.mjs` 全绿。
+**破坏验证**（临时副本）：去掉 traceparent 注入 + 去掉 base URL 补默认路径 ⇒ **8 例红**（`toMatch() expects to receive a string, but got undefined` / `无路径 / 只有根斜杠 ⇒ /v1/traces`），还原复绿。
+**未做 / 不可达**：Playwright 真栈（本机无 core :8085 / data :8081）；Tempo 端到端「一条完整 trace」还需部署面把 collector 的 CORS 暴露给浏览器 origin（k8s-gitops，不属本仓）；8 仓升 pin 不属本仓。
+
 ### 子台账开放项（只列 ID，正文见 [`design/stitch_quantlab_ux_redesign/TASKS.md`](design/stitch_quantlab_ux_redesign/TASKS.md)，截至 2026-11-13）
 
 | ID | 状态 | 一句话 |

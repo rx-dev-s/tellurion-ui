@@ -1,7 +1,7 @@
 ---
 status: active
-last-verified: 2026-11-11
-verified-by: 代码-文档对齐审计（2026-11-11）：复核探索页仍走 REST 轮询（`api/explore.ts` / `pages/Explore.vue`），`EventSource` 构造点仍只在 `stores/sync.ts`；把会漂移的行号改为符号引用；AUD-61 已收口，不变量 3 改为「新红必须带单号」。此前：功能边界固化（三份契约：db / api / dataflow，2026-10-20）
+last-verified: 2026-12-15
+verified-by: X-QA-AGENTIC-OPS P3（ui 腿）：新增 §2「链路追踪（trace）」与不变量 5——出站 API 请求统一经 `utils/tracing.ts` 注入 W3C `traceparent` 与 `X-Request-ID`，可选 OTLP/HTTP 上报；判据 `utils/tracing.test.ts` / `api/client.tracing.test.ts`。此前：代码-文档对齐审计（2026-11-11）：复核探索页仍走 REST 轮询（`api/explore.ts` / `pages/Explore.vue`），`EventSource` 构造点仍只在 `stores/sync.ts`；把会漂移的行号改为符号引用；AUD-61 已收口，不变量 3 改为「新红必须带单号」。此前：功能边界固化（三份契约：db / api / dataflow，2026-10-20）
 ---
 
 # Dataflow — tellurion-ui
@@ -45,6 +45,25 @@ verified-by: 代码-文档对齐审计（2026-11-11）：复核探索页仍走 R
 > 「explore 侧无 SSE 消费」。**以前本节写「探索页走 EventSource」，与本仓自己的 api-schema 和守卫互相矛盾。**
 > 要接那条流是另一个动作：得先改 `a08-boundaries.test.ts` 的登记集，不能在探索页悄悄开第二条腿。
 
+### 链路追踪（trace，X-QA-AGENTIC-OPS P3 的 ui 腿）
+
+UI 是 `UI → analysis → data` 这条 trace 的起点，做两件事，全在 `web/src/utils/tracing.ts`：
+
+1. **传播**：`api/client.ts` 的三个 fetch 出口（`request` / `download` / `refreshSession`）统一走
+   `tracedFetch`，注入 W3C `traceparent`（`00-<trace_id>-<span_id>-<01|00>`）与 `X-Request-ID`。
+   analysis-service 的 `tellurion-kit/otel` 中间件把入站 traceparent 当父上下文、把
+   `X-Request-ID` 记成 `http.request_id`，因此**浏览器 → core → data 是同一条 trace**，
+   错误 span 能按同一个 `request_id` 与日志对齐。采样只影响 flags 与是否上报，
+   **未采样也必须注入合法 traceparent**（否则链路在这一跳断）。
+2. **上报**（可选）：`VITE_OTEL_EXPORTER_OTLP_ENDPOINT` 非空时，每个请求结束后发一条
+   OTLP/HTTP JSON span（kind=CLIENT，属性 `http.request.method` / `url.path` /
+   `http.response.status_code` / `http.request_id`），路径按 base URL 补 `/v1/traces`
+   （与 kit 同口径）。`VITE_OTEL_TRACES_SAMPLER_ARG` 控制采样，缺省 0.15。
+   两个变量都是**构建期**注入（Vite `import.meta.env`）。
+
+边界：浏览器直发 collector 需要部署面对该 origin 放开 CORS（k8s-gitops 的 Tempo / collector 侧），
+**不在本仓**；未配置或上报失败时一律只传播不导出，且**不得影响业务请求**（上报是 fire-and-forget）。
+
 ## 3. 失败模式（每一处 fail-closed 都要能指名）
 
 | 失败点 | 症状 | 兜底 |
@@ -61,6 +80,8 @@ verified-by: 代码-文档对齐审计（2026-11-11）：复核探索页仍走 R
 2. 不出现第二份 `openapi.yaml`。
 3. e2e 的新已知红必须以 `test.fixme("<单号>: …")` 显式登记（必须带单号，数量可查）；存量 0（AUD-61 已收口）。
 4. 生产路径只经 `/api`。
+5. 每个出站 API 请求都带合法 `traceparent` 与 `X-Request-ID`；OTLP 上报失败不得影响业务请求
+   （`web/src/utils/tracing.test.ts` / `web/src/api/client.tracing.test.ts` 钉住）。
 
 ## 5. 与契约文档的关系
 

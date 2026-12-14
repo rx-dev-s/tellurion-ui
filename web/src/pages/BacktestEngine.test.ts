@@ -26,6 +26,7 @@ const holder = vi.hoisted(() => ({
   getOHLCV: vi.fn(),
   exportHtml: vi.fn(),
   getStrategies: vi.fn(),
+  getCaliber: vi.fn(),
   addToHistory: vi.fn(),
   asyncSubmit: vi.fn(),
 }))
@@ -40,6 +41,7 @@ vi.mock('@/api/backtest', () => ({
   getBacktestReport: (...args: unknown[]) => holder.getReport(...args),
   getOHLCV: (...args: unknown[]) => holder.getOHLCV(...args),
   exportHtml: (...args: unknown[]) => holder.exportHtml(...args),
+  getCostCaliber: (...args: unknown[]) => holder.getCaliber(...args),
 }))
 
 vi.mock('@/api/strategy', () => ({
@@ -138,6 +140,11 @@ describe('BacktestEngine.vue — V-40.P2 参数锁定', () => {
     holder.routeQuery = {}
     holder.getStrategies.mockResolvedValue({ strategies: [] })
     holder.getOHLCV.mockResolvedValue({})
+    holder.getCaliber.mockResolvedValue({
+      slippage_rate: LOCK.slippage_rate,
+      commission_rate: LOCK.commission_rate,
+      fill_timing: LOCK.fill_timing,
+    })
     localStorage.clear()
     useParamLock().clear()
   })
@@ -153,6 +160,49 @@ describe('BacktestEngine.vue — V-40.P2 参数锁定', () => {
     expect(holder.apiRun).toHaveBeenCalledTimes(1)
     const req = holder.apiRun.mock.calls[0][0] as { locked_params: typeof LOCK }
     expect(req.locked_params).toEqual(LOCK)
+  })
+
+  it('部署改过引擎口径 ⇒ 锁定对齐读到的那一份，不沿用 UI 常量', async () => {
+    // 引擎口径唯一真相源是 core 的 GET /api/backtest/cost-caliber：
+    // 部署把 backtest.slippage_rate 改成 0.002 后，锁定必须跟着走，
+    // 否则真跑起来就是一次必然的 locked_params_drift。
+    const deployed = { slippage_rate: 0.002, commission_rate: 0.0005 }
+    holder.getCaliber.mockResolvedValue({ ...deployed, fill_timing: 'next_open' })
+    holder.apiRun.mockResolvedValue(makeResult())
+
+    const wrapper = await render()
+    expect(useParamLock().profile.value?.params).toEqual({
+      fill_timing: 'next_open',
+      slippage_rate: deployed.slippage_rate,
+      commission_rate: deployed.commission_rate,
+    })
+
+    await runSync(wrapper)
+    const req = holder.apiRun.mock.calls[0][0] as { locked_params: typeof LOCK }
+    expect(req.locked_params).toEqual({
+      fill_timing: 'next_open',
+      slippage_rate: deployed.slippage_rate,
+      commission_rate: deployed.commission_rate,
+    })
+  })
+
+  it('已保存档案的 fill_timing 保留，只对齐成本两键', async () => {
+    useParamLock().save({
+      fill_timing: 'same_close',
+      slippage_rate: 0.0001,
+      commission_rate: 0.0003,
+    })
+    holder.apiRun.mockResolvedValue(makeResult())
+    const wrapper = await render()
+
+    expect(useParamLock().profile.value?.params).toEqual({
+      fill_timing: 'same_close',
+      slippage_rate: LOCK.slippage_rate,
+      commission_rate: LOCK.commission_rate,
+    })
+    await runSync(wrapper)
+    const req = holder.apiRun.mock.calls[0][0] as { locked_params: typeof LOCK }
+    expect(req.locked_params).toEqual(useParamLock().profile.value?.params)
   })
 
   it('有档案时请求带 locked_params，结果区标明已锁定与口径版本', async () => {

@@ -570,7 +570,7 @@ onMounted(refetch)
 
 .todo-hint { margin-top: 4px; font-size: 11px; color: var(--q-text3); }
 
-.todo-error { margin-top: 6px; font-size: 12px; color: var(--q-danger, #d03050); }
+.todo-error { margin-top: 6px; font-size: 12px; color: var(--q-danger); }
 
 .todo-items { margin: 8px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
 

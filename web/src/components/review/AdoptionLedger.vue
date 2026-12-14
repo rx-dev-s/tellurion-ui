@@ -343,7 +343,7 @@ onMounted(load)
   border: 0;
   padding: 0;
   cursor: pointer;
-  color: var(--q-accent, #2563eb);
+  color: var(--q-primary);
   text-decoration: underline dotted;
 }
 

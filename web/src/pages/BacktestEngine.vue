@@ -56,6 +56,9 @@
         <code>{{ lockErrorView.locked }}</code>，本次实际值
         <code>{{ lockErrorView.actual }}</code>
       </div>
+      <div v-if="lockErrorView.hint" class="lock-drift" data-testid="lock-error-hint">
+        {{ lockErrorView.hint }}
+      </div>
     </n-alert>
 
     <BacktestProgress

@@ -18,6 +18,20 @@ verified-by: 2026-12-12 F10 第 6 项：登记「子台账 2」= `docs/design/re
 >
 > **主/子台账分工（D13，2026-11-12 定；同日修订「互不索引」条款；2026-12-12 增列子台账 2）**：本文件装**跨仓 / 运维 / 一致性**类单，是「本仓现在在做什么」的唯一入口；`docs/design/stitch_quantlab_ux_redesign/TASKS.md` 装 **UX 重构功能项**（A/B 组与 G 缺口）；`docs/design/redesign/TASKS.md` 装 **UI 重做（v3）功能项**（`UI-REDESIGN-*`，2026-12-12 登记为「子台账 2」）。各处**互不收录正文**；某条单只在一处写正文，出现第二处即视为重复立单。**但主台账 §一 末尾必须列出各子台账开放项的 ID（只列 ID，不搬正文）** —— 否则会出现「主账说 0、子账躺 10 条」的自相矛盾。
 
+#### 2026-12-14 回测锁定口径 UX 修复（ODR-079 F5，已收口）
+
+**ID**：`UI-BACKTEST-LOCK-DRIFT-UX`
+
+**问题**（QA 系统级 E2E / ODR-079 F5 + Playwright 复现）：锁定档案保存后进入**只读摘要**；若保存的 `slippage_rate`（如 0.0001）≠ 引擎实际生效值（0.001），运行必被 core `locked_params_drift` 拒绝。用户改**主表单**「滑点率」无效（`locked_params` 只取锁定档案），只读态又没有任何告警，表现为「怎么改都不行」。
+
+**根因**：`runBacktest` 只在「无锁」时本地拦截（`missingLockView`）；有锁时直接把 `profile.params` 发出去。只读摘要只写「滑点 x」，未对「≠ 引擎默认」告警；drift 横幅只给键/两值，不给「怎么改」。
+
+**修复**：① `ParamLockPanel` 只读态新增 `lock-slippage-warning-saved` / `lock-commission-warning-saved`，明确「点『修改』改成 0.001 / 『清除锁定』重填；主表单『滑点率』不改变锁定值」；② `paramLock.parseLockErrorMessage` 的 drift 视图新增 `hint`（把键改成实际值的可执行修法）；③ 回测错误横幅渲染 `lock-error-hint`。
+
+**验收**：`paramLock.test.ts` 断言 drift 视图 `hint` 含「参数锁定」「0.001」；`vue-tsc` 0；Playwright 实跑：锁 0.0001 → 400 drift（横幅带修法），点「修改」改 0.001 → 202 受理（请求体 `locked_params.slippage_rate=0.001`）。
+
+**证据**：`tellurion:.trae/qa-e2e/bt_lock_result.png`；ODR-079 F5。
+
 ### 子台账开放项（只列 ID，正文见 [`design/stitch_quantlab_ux_redesign/TASKS.md`](design/stitch_quantlab_ux_redesign/TASKS.md)，截至 2026-11-13）
 
 | ID | 状态 | 一句话 |

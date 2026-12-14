@@ -14,6 +14,18 @@
       <n-text depth="3" class="lock-saved" data-testid="lock-saved-at">
         口径档案保存于 {{ savedAtText }}（这次运行锁的就是这一版）
       </n-text>
+      <div v-if="savedSlippageOffDefault" class="lock-warn" data-testid="lock-slippage-warning-saved">
+        已锁定的滑点 <code>{{ formatRate(savedParams?.slippage_rate ?? 0) }}</code> ≠ 引擎实际生效值
+        <code>{{ ENGINE_DEFAULT_SLIPPAGE_RATE }}</code>：现在运行会被 core 以
+        <code>locked_params_drift</code> 拒绝。点上方「修改」把滑点改成
+        <code>{{ ENGINE_DEFAULT_SLIPPAGE_RATE }}</code> 再「锁定并保存」，或「清除锁定」重填
+        （主表单的「滑点率」不改变这里的锁定值，改它无效）。
+      </div>
+      <div v-if="savedCommissionOffDefault" class="lock-warn" data-testid="lock-commission-warning-saved">
+        已锁定的佣金 <code>{{ formatRate(savedParams?.commission_rate ?? 0) }}</code> ≠ 引擎实际生效值
+        <code>{{ ENGINE_DEFAULT_COMMISSION_RATE }}</code>：同样会被 <code>locked_params_drift</code> 拒绝，
+        点上方「修改」改成 <code>{{ ENGINE_DEFAULT_COMMISSION_RATE }}</code> 后保存。
+      </div>
     </template>
 
     <template v-else>
@@ -133,6 +145,18 @@ function offDefault(v: number | null, def: number): boolean {
 
 const slippageOffDefault = computed(() => offDefault(draft.slippage, ENGINE_DEFAULT_SLIPPAGE_RATE))
 const commissionOffDefault = computed(() => offDefault(draft.commission, ENGINE_DEFAULT_COMMISSION_RATE))
+
+// 已保存的只读档案若与引擎实际生效值不一致：不点最上层的「修改」就永远改不动，
+// 而主表单的滑点/手续费又不影响 locked_params —— 这里把坑直接写在只读态上。
+const savedParams = computed(() => profile.value?.params ?? null)
+const savedSlippageOffDefault = computed(() => {
+  const p = savedParams.value
+  return !!p && offDefault(p.slippage_rate, ENGINE_DEFAULT_SLIPPAGE_RATE)
+})
+const savedCommissionOffDefault = computed(() => {
+  const p = savedParams.value
+  return !!p && offDefault(p.commission_rate, ENGINE_DEFAULT_COMMISSION_RATE)
+})
 
 function startEdit() {
   error.value = ''

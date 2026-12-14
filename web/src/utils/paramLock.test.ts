@@ -115,6 +115,9 @@ describe('三种拒绝码', () => {
     expect(view?.actual).toBe('0.001')
     // 原话不丢：结构化摘要是附加，不是替代
     expect(view?.detail).toContain('does not match')
+    // 修法指向「参数锁定」而非主表单（F5：改主表单滑点率不会改变锁定值）
+    expect(view?.hint).toContain('参数锁定')
+    expect(view?.hint).toContain('0.001')
   })
 
   it('非锁定类错误不冒充锁定结论', () => {

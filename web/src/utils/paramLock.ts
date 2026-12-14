@@ -120,6 +120,8 @@ export interface LockErrorView {
   key?: string
   locked?: string
   actual?: string
+  /** 可执行的修法（drift 时给出）：改「参数锁定」而不是改主表单。 */
+  hint?: string
 }
 
 const LOCK_TITLES: Record<LockErrorCode, string> = {
@@ -150,6 +152,11 @@ export function parseLockErrorMessage(code: string, message: string): LockErrorV
       view.key = m[1]
       view.locked = m[2]
       view.actual = m[3]
+      view.hint =
+        `修法：点上方「参数锁定」的「修改」，把 ${m[1]} 改成实际值 ${m[3]} 再「锁定并保存」；` +
+        '或用「清除锁定」按引擎实际值重填。主表单的「滑点率/手续费率」不会改变锁定值，改它无效。'
+    } else {
+      view.hint = '修法：点「参数锁定」的「修改」把锁定口径改成引擎实际值后保存；或「清除锁定」重填。'
     }
   }
   return view

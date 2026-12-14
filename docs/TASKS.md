@@ -32,6 +32,20 @@ verified-by: 2026-12-12 F10 第 6 项：登记「子台账 2」= `docs/design/re
 
 **证据**：`tellurion:.trae/qa-e2e/bt_lock_result.png`；ODR-079 F5。
 
+#### 2026-12-14 锁定即只读（ODR-079 F5 续，修「锁了还能改」）
+
+**ID**：`UI-BACKTEST-LOCK-READONLY`
+
+**问题**（用户实测反馈）：锁定存在后，主表单「滑点率 / 手续费率」仍可编辑；一旦改得与锁定不一致就被 core `locked_params_drift` 拒跑 —— 「锁定了还能改、改了报错」自相矛盾，像在戏弄用户。
+
+**根因**：主表单滑点 / 手续费与「参数锁定」是两套字段；锁定不改变主表单可编辑性，制造了无意义的分叉。
+
+**修复**：锁定存在时 `BacktestForm` 的滑点 / 手续费置 `:disabled` 并镜像锁定值（`BacktestEngine` 用共享 `useParamLock().profile` + `watch` 同步），并显示 `form-locked-hint`「已锁定，改值请点『参数锁定』的『修改』」。改值只能走「修改」，锁定档案成为唯一真相源。
+
+**验收**：`vue-tsc --noEmit` 0；`vitest run` 仅既有 3 条 CI 红（palette×2 / runStatus×1）失败、其余 951 绿；Playwright（部署后）：锁存在时 `form-slippage`/`form-commission` 为 disabled、`form-locked-hint` 可见；锁 0.001 运行 202。
+
+**边界**：只改 `BacktestForm.vue` / `BacktestEngine.vue`；不改编排与其它字段；不改 core。
+
 ### 子台账开放项（只列 ID，正文见 [`design/stitch_quantlab_ux_redesign/TASKS.md`](design/stitch_quantlab_ux_redesign/TASKS.md)，截至 2026-11-13）
 
 | ID | 状态 | 一句话 |

@@ -23,11 +23,14 @@
       </div>
       <div class="form-item">
         <label class="form-label">手续费率</label>
-        <n-input-number :value="commissionRate" :step="0.0001" :precision="4" size="small" @update:value="(val: number | null) => $emit('update:commissionRate', val ?? ENGINE_DEFAULT_COMMISSION_RATE)" />
+        <n-input-number :value="commissionRate" :step="0.0001" :precision="4" size="small" :disabled="locked" data-testid="form-commission" @update:value="(val: number | null) => $emit('update:commissionRate', val ?? ENGINE_DEFAULT_COMMISSION_RATE)" />
       </div>
       <div class="form-item">
         <label class="form-label">滑点率</label>
-        <n-input-number :value="slippageRate" :step="0.0001" :precision="4" size="small" @update:value="(val: number | null) => $emit('update:slippageRate', val ?? ENGINE_DEFAULT_SLIPPAGE_RATE)" />
+        <n-input-number :value="slippageRate" :step="0.0001" :precision="4" size="small" :disabled="locked" data-testid="form-slippage" @update:value="(val: number | null) => $emit('update:slippageRate', val ?? ENGINE_DEFAULT_SLIPPAGE_RATE)" />
+      </div>
+      <div v-if="locked" class="form-item form-item-wide form-locked-hint" data-testid="form-locked-hint">
+        已锁定口径：滑点/手续费随「参数锁定」只读。要改值请点上方「参数锁定」的「修改」，此处不允许改。
       </div>
       <div class="form-item form-item-btn">
         <n-button type="primary" :loading="loading" block @click="$emit('submit')">运行回测</n-button>
@@ -53,6 +56,7 @@ const props = defineProps<{
   commissionRate: number
   slippageRate: number
   loading: boolean
+  locked: boolean
   strategies: string[]
 }>()
 
@@ -85,6 +89,11 @@ const strategyOptions = computed(() =>
   gap: 4px;
 }
 .form-item-wide { grid-column: span 2; min-width: 200px; }
+.form-locked-hint {
+  font-size: 12px;
+  color: var(--q-warning);
+  line-height: 1.5;
+}
 .form-item-btn { grid-column: span 1; }
 .form-label {
   font-size: 11px;

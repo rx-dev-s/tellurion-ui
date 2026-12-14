@@ -46,7 +46,7 @@ verified-by: 2026-12-12 F10 第 6 项：登记「子台账 2」= `docs/design/re
 
 **验收**：`vue-tsc` 0；`vitest run` 仅既有 3 条 CI 红（palette×2 / runStatus×1）、其余 952 绿；单测断言「成本输入只读且取引擎常量」「不填 fill_timing 只缺 fill_timing」「无档案时自动对齐并可直接运行」；Playwright（部署后）：无锁自动生成 `next_open/0.001/0.0003`、成本输入 disabled、运行 200/202。
 
-**边界**：只改 UI（`BacktestForm.vue` / `ParamLockPanel.vue` / `BacktestEngine.vue` + 两测试）；不改 core。真·运行时单源（core 暴露 `GET /api/backtest/cost-caliber` 供 UI 读取，替代镜像常量）登记为后续增量。
+**边界**：真·运行时单源已落地——core `GET /api/backtest/cost-caliber`（`beb77f9`，读 `Engine.EffectiveCostCaliber()`）+ UI 读取（`d50ca57`，`ParamLockPanel` 经 `caliber` prop 跟随）：成本口径唯一真相源在引擎，UI 不再有第二份常量。
 
 ### 子台账开放项（只列 ID，正文见 [`design/stitch_quantlab_ux_redesign/TASKS.md`](design/stitch_quantlab_ux_redesign/TASKS.md)，截至 2026-11-13）
 

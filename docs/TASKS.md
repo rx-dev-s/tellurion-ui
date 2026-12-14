@@ -48,7 +48,7 @@ verified-by: 2026-12-15 `UI-BACKTEST-LOCK-READONLY` 收口：成本口径单源�
 
 **边界**：真·运行时单源已落地——core `GET /api/backtest/cost-caliber`（`beb77f9`，读 `Engine.EffectiveCostCaliber()`）+ UI 读取（`d50ca57`，`ParamLockPanel` 经 `caliber` prop 跟随）：成本口径唯一真相源在引擎，UI 不再有第二份常量。
 
-**施工记录（2026-12-15，分支 `fix/ui-backtest-lock-readonly`，代码 commit `0f23c97`）**：
+**施工记录（2026-12-15，分支 `fix/ui-backtest-lock-readonly`，代码 commit `0f23c97`，PR #2 `https://github.com/rx-dev-s/tellurion-ui/pull/2`）**：
 
 - **复核（先读代码再动手）**：①②③ 三处改动已于 `main`（`c720f80` 那批）落地 —— `BacktestForm` 成本两输入 `:disabled`、`ParamLockPanel` 成本两输入只读且经 `caliber` 跟随、`BacktestEngine.onMounted` → `loadCostCaliber()` + `ensureCostCaliber()` 自动对齐并保留 `fill_timing`。真被后端消费的是 `locked_params` 三键（core 拿它与 `EffectiveCostCaliber()` 逐项比对）；请求体里的 `slippage_rate` / `commission_rate` 引擎**不读**，即本单要拆的「可改但没用」。
 - **本轮补齐最后一段「单源」**：`ParamLockPanel` 的展示值虽已跟随 `caliber`，但**告警仍拿 UI 侧的 `ENGINE_DEFAULT_*` 当基准**。部署把 `backtest.slippage_rate` 改过之后（如 0.002），面板会虚构一条「当前草稿 0.002 ≠ 引擎实际生效值 0.001，提交会被 `locked_params_drift` 拒绝」—— 实际两边都是 0.002，根本不会拒。现改为展示、草稿、已存档案告警一律以 `caliber`（= `GET /api/backtest/cost-caliber`）为基准，契约常量只在读面不可用时兜底。

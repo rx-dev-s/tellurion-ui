@@ -4,10 +4,10 @@
  * core 的回测入口要求每次 `POST /api/backtest` 带 `locked_params`（三键必填），
  * 并在执行/提交之前与引擎实际生效值逐项比对。本模块回答两个问题：
  *
- *   1. 这次请求的锁定值**从哪来** —— 只能是用户在本页显式填写并保存的「口径
- *      档案」（含保存时间，就是「锁的是哪一版口径」）。**不提供任何默认值**：
- *      一个凭空写死的 `next_open / 0.001 / 0.0003` 只会让界面看起来可复现，
- *      实际是伪造锁定。
+ *   1. 这次请求的锁定值**从哪来** —— 成交口径由用户在「参数锁定」面板里显式选；
+ *      成本两键（滑点 / 佣金）由引擎口径单源带出（A 方案：页面 onMounted 读
+ *      `GET /api/backtest/cost-caliber` 并自动对齐），不再由用户填写 —— 引擎不消费
+ *      请求里的这两个字段，可编就是死旋钮。档案仍带着保存时间，用来回答「锁的是哪一版口径」。
  *   2. 拒绝怎么读 —— 三种 wire code 各自给出可读结论（缺口 / 不合规 / 改过），
  *      drift 还要点名键与两个值（core 只把这些写进 message，没有结构化字段）。
  */
@@ -25,9 +25,9 @@ export const LOCK_KEYS = ['fill_timing', 'slippage_rate', 'commission_rate'] as 
  * `DefaultSlippageRate = fees.FixedSlippageRate = 0.001`、
  * `DefaultCommissionRate = 0.0003`）。
  *
- * 只用于把回测表单的默认值与锁定区的提示摆在同一个口径上 ——
- * **不是锁定的默认值**：锁定值仍必须由用户显式给出（见文件头）。
- * 部署若改过 `backtest.slippage_rate` / 佣金配置，以 core `locked_params_drift`
+ * 只用于读面不可用时兜底（离线 / 本地开发），以及把界面提示摆在同一个口径上 ——
+ * **不是第二份真相源**：部署改过 `backtest.slippage_rate` / 佣金配置时，
+ * 以 core `GET /api/backtest/cost-caliber`（读面）或 `locked_params_drift`
  * 里给出的实际值为准。
  */
 export const ENGINE_DEFAULT_SLIPPAGE_RATE = 0.001
@@ -183,7 +183,7 @@ export function missingLockView(p: Partial<LockedParams> | null): LockErrorView 
     title: '未设置参数锁定（locked_params）',
     detail:
       `缺少 ${missing.join(' / ')}。没有锁定参数的运行不得当作可复现结果，` +
-      '已在本地拦下（未发请求）：请在「参数锁定」里显式给出三键口径并保存。',
+      '已在本地拦下（未发请求）：请在「参数锁定」里选好成交口径并保存（成本两键由引擎口径自动带出）。',
   }
 }
 

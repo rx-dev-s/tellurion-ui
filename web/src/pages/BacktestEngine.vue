@@ -514,7 +514,7 @@ async function runBacktest() {
   const profile = paramLock.profile.value
   if (!profile) {
     localLockError.value = missingLockView(null)
-    message.warning('未设置参数锁定（locked_params），已拦下：请先在「参数锁定」里给出三键口径')
+    message.warning('未设置参数锁定（locked_params），已拦下：请先在「参数锁定」里选好成交口径并保存')
     return
   }
   runLock.value = profile

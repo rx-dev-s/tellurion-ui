@@ -22,7 +22,7 @@
         @submit="runBacktest"
       />
 
-      <ParamLockPanel />
+      <ParamLockPanel :caliber="costCaliber" />
 
       <div class="mode-toggle">
         <n-button-group size="tiny">
@@ -173,7 +173,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { NEmpty, NAlert, NButton, NButtonGroup, NCheckbox, NSpace, NTag, NText, NIcon, useMessage } from 'naive-ui'
 import { DownloadOutline, GitCompareOutline } from '@vicons/ionicons5'
 import { useBacktestStore } from '@/stores/backtest'
-import { runBacktest as apiRunBacktest, getBacktestReport, getOHLCV, exportHtml, type OHLCVAPIResponse, type OHLCVDataPoint } from '@/api/backtest'
+import { runBacktest as apiRunBacktest, getBacktestReport, getOHLCV, exportHtml, getCostCaliber, type OHLCVAPIResponse, type OHLCVDataPoint } from '@/api/backtest'
 import { getStrategies } from '@/api/strategy'
 import { fmtPercent, fmtNumber, readingState } from '@/utils/format'
 // A-07：三值的颜色/措辞与无效原因的人话化都在 utils/runStatus，全站一份
@@ -297,19 +297,35 @@ watch(
 
 // 把锁定档案的滑点/佣金对齐到引擎常量（保留用户选的 fill_timing），
 // 使 locked_params 恒等于引擎实际口径 —— drift 从结构上不可能发生。
+// SSOT：引擎实际成本口径（默认契约常量，onMounted 后读 core 覆盖）。
+const costCaliber = ref<{ slippage_rate: number; commission_rate: number }>({
+  slippage_rate: ENGINE_DEFAULT_SLIPPAGE_RATE,
+  commission_rate: ENGINE_DEFAULT_COMMISSION_RATE,
+})
+
+async function loadCostCaliber() {
+  try {
+    const c = await getCostCaliber()
+    costCaliber.value = { slippage_rate: c.slippage_rate, commission_rate: c.commission_rate }
+  } catch {
+    // 读面不可用时回落契约常量（离线/本地），不阻塞回测页。
+  }
+}
+
 function ensureCostCaliber() {
   const cur = paramLock.profile.value
   const fill = (cur?.params.fill_timing ?? 'next_open') as LockedParams['fill_timing']
   const p = cur?.params
+  const { slippage_rate: slip, commission_rate: comm } = costCaliber.value
   if (
     !p ||
-    Math.abs(p.slippage_rate - ENGINE_DEFAULT_SLIPPAGE_RATE) > 1e-12 ||
-    Math.abs(p.commission_rate - ENGINE_DEFAULT_COMMISSION_RATE) > 1e-12
+    Math.abs(p.slippage_rate - slip) > 1e-12 ||
+    Math.abs(p.commission_rate - comm) > 1e-12
   ) {
     paramLock.save({
       fill_timing: fill,
-      slippage_rate: ENGINE_DEFAULT_SLIPPAGE_RATE,
-      commission_rate: ENGINE_DEFAULT_COMMISSION_RATE,
+      slippage_rate: slip,
+      commission_rate: comm,
     } satisfies LockedParams)
   }
 }
@@ -474,6 +490,7 @@ async function fetchStockPrices() {
 }
 
 onMounted(async () => {
+  await loadCostCaliber()
   ensureCostCaliber()
   backtestStore.loadHistory()
   backtestStore.loadHistoryFromDB()

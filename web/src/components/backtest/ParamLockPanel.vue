@@ -99,9 +99,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { NButton, NCard, NInputNumber, NSelect, NSpace, NTag, NText } from 'naive-ui'
 import type { FillTiming, LockedParams } from '@/types/api'
+
+// 引擎实际成本口径（core GET /api/backtest/cost-caliber，经 BacktestEngine 传入）。
+const props = defineProps<{ caliber?: { slippage_rate: number; commission_rate: number } }>()
 import { useParamLock } from '@/composables/useParamLock'
 import {
   ENGINE_DEFAULT_COMMISSION_RATE,
@@ -121,6 +124,18 @@ const draft = reactive({
   slippage: ENGINE_DEFAULT_SLIPPAGE_RATE as number | null,
   commission: ENGINE_DEFAULT_COMMISSION_RATE as number | null,
 })
+
+// 口径到达/变化时，成本项跟随引擎实际值（成本只读，始终反映单一真相源）。
+watch(
+  () => props.caliber,
+  (c) => {
+    if (c && !editing.value) {
+      draft.slippage = c.slippage_rate
+      draft.commission = c.commission_rate
+    }
+  },
+  { immediate: true, deep: true },
+)
 
 const fillTimingOptions = (Object.keys(FILL_TIMING_LABELS) as FillTiming[]).map((value) => ({
   label: FILL_TIMING_LABELS[value],
@@ -165,8 +180,8 @@ function startEdit() {
   // A（成本口径单源）：滑点/佣金恒取引擎常量（只读）；用户只需选成交口径。
   const p = profile.value?.params
   draft.fillTiming = p?.fill_timing ?? null
-  draft.slippage = ENGINE_DEFAULT_SLIPPAGE_RATE
-  draft.commission = ENGINE_DEFAULT_COMMISSION_RATE
+  draft.slippage = props.caliber?.slippage_rate ?? ENGINE_DEFAULT_SLIPPAGE_RATE
+  draft.commission = props.caliber?.commission_rate ?? ENGINE_DEFAULT_COMMISSION_RATE
   editing.value = true
 }
 

@@ -55,6 +55,22 @@ export function getBacktestJob(id: string): Promise<BacktestJob> {
   return api.get<BacktestJob>(`/api/backtest/${id}`)
 }
 
+export interface CostCaliber {
+  slippage_rate: number
+  commission_rate: number
+  fill_timing: string
+  source?: string
+}
+
+/**
+ * SSOT：读引擎实际成本口径（core `GET /api/backtest/cost-caliber`，
+ * 来自 `Engine.EffectiveCostCaliber()` —— config 或 fees 默认 0.001/0.0003）。
+ * UI 据此展示与锁定，**不再镜像常量**；部署改 backtest.* 时自动跟随。
+ */
+export function getCostCaliber(): Promise<CostCaliber> {
+  return api.get<CostCaliber>('/api/backtest/cost-caliber')
+}
+
 /**
  * F9：回测结果里的日期是 ISO（`2024-01-01`），而 data-service 的
  * `GET /ohlcv/{symbol}` 只认 `YYYYMMDD`（`legacy_read.go` 的

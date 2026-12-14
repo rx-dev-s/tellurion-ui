@@ -200,6 +200,7 @@ describe('A-07 断言 1：没有"以有结果判成功"的路径', () => {
     'src/components/backtest/BacktestHistory.vue',
     'src/pages/BacktestEngine.vue',
     'src/pages/Copilot.vue',
+    'src/pages/ResearchOverview.vue',
     'src/stores/backtest.ts',
   ]
 

@@ -8,6 +8,7 @@
 
 | ID | 标题 | 收口日期 | commit / 正文所记哈希 | 证据链接 |
 |---|---|---|---|---|
+| UI-V2-W5-V42-RISK-PARAMS-ENTRY | 两个手工单风险参数的 UI 配置面（`/system-admin` 卡片：读写 / 审计 / 回滚 / 只读降级） | 2026-12-16 | PR #5 merge `efa6be5` | [原文](#UI-V2-W5-V42-RISK-PARAMS-ENTRY) |
 | UI-V2-P1D-V1-BASELINE-STATE | V1 基线冻结状态只读面板（三态显式） | 2026-12-01 | 见正文 | [原文](#UI-V2-P1D-V1-BASELINE-STATE) |
 | UI-V2-EXECUTION-RISK-CHAIN | 纸面下单呈现 `risk_chain`（总体结论独立成条 + 逐门三态） | 2026-12-01 | `e770086` | [原文](#UI-V2-EXECUTION-RISK-CHAIN) |
 
@@ -464,3 +465,45 @@ All files             | 73.32 | 63.61 | 70 | 74.17
 - **② 红区位置**：差异像素集中在①时钟/时间戳文本、②回测记录条数数字、③页面副标题时间戳、④字体抗锯齿边缘——都是「跑的时刻不同 / 数据条数不同 / 宿主字体渲染」导致，不是布局、颜色、间距或组件形状变化（画布 `#090a0c`、表面阶梯、三档文字、`#2563eb` 填充按钮、4-8px 圆角均无差异）。
 - **③ 结论**：判定为**非真实视觉漂移**，**不 `--update-snapshots` 重录**（重录会把时钟/数据条数这类随运行时刻变化的文本固化成"正确答案"，反而掩盖真实回归）。若将来红区出现在布局/颜色/组件形状上，或单条差异 > 1%，按真实回归处理并重录。
 - **④ 复跑口径**：同一原生三服务栈（真 PG + data `:8081` + analysis `:8085` + vite `:5173`），`npx playwright test e2e/tests/visual-regression.spec.ts`；判定先看 `test-results/` 的 `diff.png` 红区位置，再看比例，最后才决定是否重录。
+
+## 2026-12-16 台账归档搬入（V42 风险参数 UI 配置面）
+
+> 来源：2026-12-16 台账归档（docs-governance）。本批只改台账，零代码、零依赖变更；
+> 以下已收口条目自 `docs/TASKS.md` 逐字搬运，未改写、未重算证据；标题下方补 `<a id>` 锚。
+
+#### V42 两个手工单风险参数的 UI 配置面（✅ 2026-12-16 已实现并合并：core ADR-055 已定，端点已收录 openapi）
+
+<a id="UI-V2-W5-V42-RISK-PARAMS-ENTRY"></a>
+
+**ID**：`UI-V2-W5-V42-RISK-PARAMS-ENTRY`
+
+**状态**：✅ 2026-12-16 实现并合并（PR [#5](https://github.com/rx-dev-s/tellurion-ui/pull/5)，merge commit `efa6be5`；前置 core `CORE-V2-W5-V42-RISK-PARAMS-EDITABLE` / ADR-055 已落地 `GET/PUT /api/risk/manual-order-params`）。真栈（core :8085 + admin JWT）写—读—生效未跑 🔶；CI `Frontend (lint / typecheck / test)` 与 `Playwright e2e (smoke)` 双绿。
+
+**来源**：core `CORE-V2-W5-V42-MANUAL-ORDER-SOURCES` 后端腿（`rx-dev-s/tellurion#38`，2026-12-16 merge）；core 裁决见 `tellurion:docs/design/adr-055-manual-order-risk-params.md`（2026-12-16，B 路线）。
+
+**已核实（2026-12-16，core `main` = `8f55f9a`；源码 sparse checkout 只读核对，未改动 core）**：
+
+- **参数是启动期配置，不是运行期状态**：`tellurion:config/analysis-service.yaml` 的 `risk.turnover.daily_fraction: 0.2` / `risk.liquidity.participation_cap: 0.1`，由 `tellurion:cmd/analysis/manual_order_params.go` 的 `resolveManualOrderRiskParams` 在装配期读取并校验 `(0,1]`（`≤0` / `>1` / `NaN` / `±Inf` ⇒ `Fatal` 拒绝启动，不静默回落默认值）。env 覆盖 = Viper `AutomaticEnv`（`.` → `_`）：`RISK_TURNOVER_DAILY_FRACTION` / `RISK_LIQUIDITY_PARTICIPATION_CAP`。
+- **没有任何 HTTP 读写面**：`tellurion:docs/openapi.yaml`（8079 行）全部路径里 `/api/risk/*` 只有六条 —— `POST calculate_position` / `POST detect_regime` / `POST router_decision` / `POST check_stoploss` / `GET metrics` / `GET breaker`；`GET /api/risk/metrics` 的 `RiskMetricsResponse` 只有组合波动与权重上下限，不含这两键。core 无 `risk/config`、`risk/params` 一类路由；`/api/v1` 索引由真实路由表生成，可反证「没有未登记的隐藏端点」。生效值只出现在**启动日志**（`turnover_status` / `account_from_config` / `source=backend_config_default`），不进 HTTP。
+- **生效时机 = 重启**：两键只在装配期解析，无热刷新（core 的 risk 快照热刷新 `#33` 是规则快照，不含这两键）。core 原文：「改配置或同名 env 后重启即可生效」。
+- **UI 必须如实表达的语义**（否则就是死旋钮）：① **缺键 = 本部署未登记该口径**，对应门**不在适用集**（`未登记 ≠ 无约束`），不是「0」也不是「默认值」；② `daily_fraction` 同时控制**研究/回测侧成交记账**（`wiring.AttachTurnoverRecorder`，run 作用域 `backtest:<run_id>`，记账失败会让该 run 失败），改它不只影响手工单；③ `participation_cap` 有**治理面优先**：`parameter_bounds.participation_cap` 已登记时后端默认值不生效（启动 Info 日志点名两值）；④ 换手账户取 `risk.turnover.account_id`，未配置时取 `BROKER_ACCOUNT_ID`，两者都空 ⇒ 换手门不接线。
+
+**缺口（已由 core ADR-055 补齐）**：本条原 ⛔ 的理由是 core 无任何 `GET`/`PUT` 端点。2026-12-16 core 已按 B 路线落地 `GET/PUT /api/risk/manual-order-params`（`tellurion:cmd/analysis/handlers_manual_order_risk_params.go`，收录进 `openapi.yaml` 与 `ManualOrderRiskParamsSnapshot`），本仓可以只消费 HTTP，不做本地兜底。
+
+- **① 目标**：在既有 `/system-admin` 内新增「手工单风险参数」卡片：展示两参数的**生效值 + 来源 + 运行时覆盖 + 治理面登记值 + 是否适用**，admin 可编辑（范围校验与 core 同口径），保存后按 ADR-055 提示生效时机，并展示最近审计（支持一键回滚到上一值）。
+- **② 上下文**：core 契约形状以 `GET /api/risk/manual-order-params` 的 `ManualOrderRiskParamsSnapshot` 为唯一真相（`effective_value / effective_source ∈ governance|runtime_override|config_seed|not_registered / stored_value / governance_value / seed_value / applicable / applicable_reason / range{min_exclusive,max_inclusive} / effective_hint` + `history[]`）。写面 `PUT` 入参 `{changes:[{key,value,expected_value?}],reason?,source?}`，`409 stale_value` 时响应带 `current`。既有页面：`web/src/pages/SystemAdmin.vue`（卡片式，已有鉴权/用户/审计/插件四块）；API 客户端范式见 `web/src/api/auth.ts` + `client.ts`（`ApiError.status`）。
+- **③ 要求**：
+  1. 新增 `web/src/api/riskParams.ts`（类型 + `getManualOrderRiskParams` + `putManualOrderRiskParams`），并在 `SystemAdmin.vue` 挂卡片（不新增路由、不改导航）。
+  2. 每行展示：生效值（缺值为 `null` ⇒ 写「未登记」，**不得**显示 0/默认值）、来源中文标签（治理面 / 运行时覆盖 / 配置种子 / 未登记）、运行时覆盖、治理面登记值。
+  3. 编辑：两个输入框，本地校验 `0 < x ≤ 1`（空串 / 非数 / `0` / `1.0001` 一律拦下并点名键），提交带 `expected_value`=当前覆盖值（并发写 409 时提示「已被他人修改」并刷新）。
+  4. 生效提示：`effective_hint` 原样上屏（参与率即时；换手比例当日未开账立即、已开账次日起）；`daily_fraction` 额外写明「研究/回测侧记账仍取启动期口径，改变需重启」。
+  5. 治理面优先：`effective_source=governance` 时显式写「已保存但当前不生效（治理面登记值 0.15 优先）」，并把治理值并列展示。
+  6. `applicable=false` 时输入框禁用并显示 `applicable_reason`（写面会 409，不能假装可改）。
+  7. 审计：显示最近变更（who / when / old → new / source / reason），提供「回滚到上一值」按钮（`source=rollback`，写回该行 `old_value`）。
+  8. 读面 503（存储未装配）时写「读不到」并禁用编辑，不回落种子值。
+- **④ 约束与非目标**：不复制 `openapi.yaml`（ADR-0001）；不本地持久化参数（禁止 localStorage / 假配置）；不新增页面与路由（卡片挂在 `/system-admin`）；不改 core 端点或治理面语义；不做定时轮询（沿用页面刷新与 `R` 刷新键）。
+- **⑤ 验收**：新增组件测试与 `riskParams` 单测覆盖：来源四态渲染、缺值写「未登记」、本地范围校验四类非法输入、治理面优先提示、`applicable=false` 禁用、409 stale 提示与刷新、回滚写 `source=rollback`、503 只读态；`npm run typecheck` / `npm run lint` / `npm test` 通过；`npm run build` 成功；破坏验证 = 把治理面优先分支删掉 / 把 `null` 渲染成 0 ⇒ 对应用例红。真栈（core :8085 + admin JWT）写—读—生效未跑要如实标 🔶。
+- **⑥ 边界**：`web/src/api/riskParams.ts` + `web/src/components/system/ManualOrderRiskParamsCard.vue`（+ 测试）+ `SystemAdmin.vue` 挂载；core 改动归 `CORE-V2-W5-V42-RISK-PARAMS-EDITABLE`。
+- **依赖顺序**：core ADR-055 ✅ → core 端点（`CORE-V2-W5-V42-RISK-PARAMS-EDITABLE`）→ 本条。开放项计数：本条由 ⛔ 转为 ⬜ 可施工。
+
+**历史（保留原文记录）**：原三方案 A（只读）/ B（可编辑，需 ADR）/ C（撤销归运维）；本条最终按 **B** 落地（core ADR-055），A 只读态作为「`applicable=false` / 503 / 读失败」的降级形态保留。

@@ -58,6 +58,11 @@
       <div v-if="statusError" class="error-text">{{ statusError }}</div>
     </n-card>
 
+    <!-- ── 手工单风险参数（ADR-055 / UI-V2-W5-V42-RISK-PARAMS-ENTRY）── -->
+    <n-card title="手工单风险参数（GET/PUT /api/risk/manual-order-params）" embedded>
+      <ManualOrderRiskParamsCard />
+    </n-card>
+
     <n-grid :cols="2" :x-gap="16" :y-gap="16">
       <!-- ── 用户 ───────────────────────────────────────────── -->
       <n-gi>
@@ -221,6 +226,7 @@ import {
   type PluginInfo,
 } from '@/api/plugins'
 import { useRefreshKey } from '@/composables/useRefreshKey'
+import ManualOrderRiskParamsCard from '@/components/system/ManualOrderRiskParamsCard.vue'
 
 // ── 鉴权状态 ───────────────────────────────────────────────────────
 const authStatus = ref<AuthStatus | null>(null)
